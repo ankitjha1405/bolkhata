@@ -1,13 +1,16 @@
 @import "tailwindcss";
 @theme {
-  --color-paper: #faf8f3;
-  --color-ink: #1c2421;
-  --color-brand: #14532d;
-  --color-brand-soft: #e7f0ea;
+  --color-paper: #f4f7fc;
+  --color-ink: #0f1b2d;
+  --color-brand: #1e4fd8;
+  --color-brand-dark: #0b2a6f;
+  --color-brand-soft: #e7eefc;
   --color-due: #c2410c;
   --color-got: #15803d;
   --font-sans: "Inter", "Noto Sans Devanagari", system-ui, sans-serif;
 }
 body { @apply bg-paper text-ink antialiased; }
-@keyframes ring { 0% { box-shadow: 0 0 0 0 rgb(20 83 45 / .45) } 100% { box-shadow: 0 0 0 28px rgb(20 83 45 / 0) } }
+@keyframes ring { 0% { box-shadow: 0 0 0 0 rgb(255 255 255 / .55) } 100% { box-shadow: 0 0 0 28px rgb(255 255 255 / 0) } }
 .listening { animation: ring 1.2s ease-out infinite; }
+.hero { background: radial-gradient(120% 140% at 0% 0%, #2f6bff 0%, #1e4fd8 40%, #0b2a6f 100%); }
+.card { @apply rounded-2xl border border-slate-200/70 bg-white shadow-[0_1px_2px_rgb(15_27_45/.04),0_8px_24px_-12px_rgb(15_27_45/.12)]; }

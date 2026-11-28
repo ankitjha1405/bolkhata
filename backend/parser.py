@@ -43,7 +43,7 @@ _NUM = {"ek": 1, "do": 2, "teen": 3, "tin": 3, "char": 4, "chaar": 4, "paanch": 
 _MULT = {"sau": 100, "so": 100, "hazaar": 1000, "hazar": 1000, "hajaar": 1000, "hajar": 1000, "lakh": 100000}
 
 PAYMENT_WORDS = ["wapas", "vapas", "jama", "chukaya", "chukaye", "chuka", "lautaya", "lautaye", "bhugtan", "payment", "paid", "pay",
-                 "mila", "mile", "mil gaya", "mil gaye", "received", "repay", "de gaya", "de gaye", "de diya", "diye", "jamaa"]
+                 "mila", "mile", "mil gaya", "mil gaye", "received", "repay", "jamaa", "lauta", "lautaa"]
 CREDIT_WORDS = ["udhaar", "udhar", "udaar", "credit", "khata", "khaate", "khate", "likh", "baaki", "baki", "samaan", "saman", "liya", "le gaya", "le gaye"]
 QUERY_WORDS = ["kitna", "kitne", "balance", "baaki hai", "baki hai", "bataao", "batao", "total", "kul", "how much"]
 YES = ["haan", "han", "ha", "haa", "ji", "yes", "theek", "thik", "sahi", "kar do", "jod do", "okay", "ok", "bilkul", "confirm"]
@@ -99,10 +99,12 @@ def detect(text: str) -> dict:
     amount, name = parse_amount(t), parse_name(t)
     if _has(t, QUERY_WORDS) and amount is None:
         intent = "QUERY_CUSTOMER" if name else "QUERY_TOTAL"
-    elif _has(t, PAYMENT_WORDS) or re.search(r"\bne\b", t):
+    elif _has(t, PAYMENT_WORDS):
+        intent = "PAYMENT"
+    elif _has(t, CREDIT_WORDS) or re.search(r"\bko\b", t):
+        intent = "CREDIT"  # "Suresh ko 250 diye" = we gave to customer
+    elif re.search(r"\bne\b.*\b(diy|diye|de)", t):
         intent = "PAYMENT"  # "Ramesh ne 100 diye" = customer paid us
-    elif _has(t, CREDIT_WORDS) or re.search(r"\bko\b.*\bdiy", t):
-        intent = "CREDIT"
     else:
         intent = "UNKNOWN"
     return {"intent": intent, "name": name, "amount": amount, "normalized": t}

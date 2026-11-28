@@ -9,15 +9,32 @@ export type Lang = keyof typeof LANGS
 const SR: any = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
 export const canListen = !!SR
 
-export function speak(text: string, lang: Lang): Promise<void> {
+// Chrome loads voices async; without waiting, it speaks Hindi in the default English voice.
+const voicesReady: Promise<SpeechSynthesisVoice[]> = new Promise((res) => {
+  if (!('speechSynthesis' in window)) return res([])
+  const got = () => speechSynthesis.getVoices().length && res(speechSynthesis.getVoices())
+  if (!got()) { speechSynthesis.addEventListener('voiceschanged', got, { once: true }); setTimeout(() => res(speechSynthesis.getVoices()), 1500) }
+})
+
+/** Best native Hindi voice: Google हिन्दी (Chrome) > any other hi-IN (e.g. macOS Lekha) > en-IN. */
+function pickVoice(vs: SpeechSynthesisVoice[], tag: string) {
+  const base = tag.split('-')[0]
+  return vs.find((v) => v.lang.replace('_', '-') === tag && /google/i.test(v.name))
+    ?? vs.find((v) => v.lang.replace('_', '-') === tag)
+    ?? vs.find((v) => v.lang.startsWith(base))
+    ?? vs.find((v) => v.lang.replace('_', '-') === 'en-IN')
+}
+
+export async function speak(text: string, lang: Lang): Promise<void> {
+  const voices = await voicesReady
   return new Promise((done) => {
     if (!('speechSynthesis' in window)) return done()
     speechSynthesis.cancel()
     const u = new SpeechSynthesisUtterance(text)
     u.lang = LANGS[lang].tts
-    const v = speechSynthesis.getVoices().find((v) => v.lang === u.lang)
-    if (v) u.voice = v
-    u.rate = 0.95
+    const v = pickVoice(voices, u.lang)
+    if (v) { u.voice = v; u.lang = v.lang }
+    u.rate = 1
     u.onend = u.onerror = () => done()
     speechSynthesis.speak(u)
     setTimeout(done, 12000) // some Chrome builds never fire onend

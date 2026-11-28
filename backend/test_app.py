@@ -16,6 +16,9 @@ def test_parser():
     assert (d["intent"], d["name"], d["amount"]) == ("PAYMENT", "suneetaa", 500), d
     assert P.match_customers(d["name"], [{"id": 1, "name": "Sunita Devi"}, {"id": 2, "name": "Suresh"}])[0]["id"] == 1
     assert P.detect("Mohan ko dedh hazaar udhaar")["amount"] == 1500
+    assert P.detect("Maine Suresh ko 250 diye the")["intent"] == "CREDIT"
+    assert P.detect("Ramesh ne 100 diye")["intent"] == "PAYMENT"
+    assert P.detect("Ramesh ne 300 ka samaan udhaar liya")["intent"] == "CREDIT"
     assert P.detect("Ramesh ka balance kitna hai")["intent"] == "QUERY_CUSTOMER"
     assert P.detect("kul udhaar kitna hai")["intent"] == "QUERY_TOTAL"
     assert P.detect("Sharma ji ko 50 udhaar")["name"] == "sharma"

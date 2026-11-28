@@ -14,6 +14,18 @@ const SAMPLES = [
 ]
 const store = { get: (k: string) => { try { return localStorage.getItem(k) } catch { return null } }, set: (k: string, v: string) => { try { localStorage.setItem(k, v) } catch { /* private mode */ } } }
 
+const I = {
+  overview: 'M3 12l9-8 9 8M5 10v10h5v-6h4v6h5V10',
+  customers: 'M16 19v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1M9 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm13 9v-1a4 4 0 0 0-3-3.87M16 4.13a3 3 0 0 1 0 5.74',
+  transactions: 'M4 6h16M4 12h16M4 18h10',
+  settings: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm7.4-3a7.4 7.4 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14.5 3h-4l-.4 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6a7.4 7.4 0 0 0 0 2.4l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2l.4 2.6h4l.4-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2Z',
+  up: 'M12 19V5m-6 6 6-6 6 6', down: 'M12 5v14m6-6-6 6-6-6', wallet: 'M3 7h15a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V7Zm0 0 2-3h11M16 14h.01', users: 'M16 19v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1M9 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z',
+}
+const Icon = ({ d, className = 'size-5' }: { d: string; className?: string }) => (
+  <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={d} /></svg>
+)
+const AV = ['bg-blue-100 text-blue-800', 'bg-indigo-100 text-indigo-800', 'bg-sky-100 text-sky-800', 'bg-cyan-100 text-cyan-800', 'bg-violet-100 text-violet-800']
+
 export default function App() {
   const [page, setPage] = useState<Page>('overview')
   const [lang, setLang] = useState<Lang>((store.get('lang') as Lang) || 'hinglish')
@@ -25,20 +37,27 @@ export default function App() {
   useEffect(refresh, [refresh])
   useEffect(() => store.set('lang', lang), [lang])
 
-  const nav: [Page, string, string][] = [['overview', 'Overview', '🏠'], ['customers', 'Customers', '👥'], ['transactions', 'Transactions', '📒'], ['settings', 'Settings', '⚙️']]
+  const nav: [Page, string][] = [['overview', 'Overview'], ['customers', 'Customers'], ['transactions', 'Transactions'], ['settings', 'Settings']]
   const go = (p: Page) => { setPage(p); setOpenCustomer(null) }
   return (
     <div className="min-h-screen md:flex">
-      <aside className="hidden md:flex w-60 shrink-0 flex-col gap-1 border-r border-black/5 bg-white/60 p-4">
+      <aside className="hidden md:flex sticky top-0 h-screen w-64 shrink-0 flex-col gap-1 bg-brand-dark p-5 text-white/80">
         <Logo />
-        {nav.map(([p, l, i]) => (
-          <button key={p} onClick={() => go(p)} className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[15px] font-medium ${page === p ? 'bg-brand text-white' : 'hover:bg-brand-soft'}`}>
-            <span aria-hidden>{i}</span>{l}
+        {nav.map(([p, l]) => (
+          <button key={p} onClick={() => go(p)} className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[15px] font-medium transition ${page === p ? 'bg-white/15 text-white' : 'hover:bg-white/10 hover:text-white'}`}>
+            <Icon d={I[p]} />{l}
           </button>
         ))}
+        <div className="mt-auto rounded-xl bg-white/10 p-3 text-xs leading-relaxed text-white/70">🔒 Har entry aapki "haan" ke baad hi save hoti hai.</div>
       </aside>
-      <main className="flex-1 px-4 pb-28 pt-4 md:px-8 md:pb-10 md:pt-8 max-w-6xl">
-        <div className="md:hidden mb-4"><Logo /></div>
+      <main className="min-w-0 flex-1 px-4 pb-28 pt-4 md:px-8 md:pb-10 md:pt-8 max-w-6xl">
+        <header className="mb-6 flex items-end justify-between gap-4">
+          <div className="md:hidden"><Logo /></div>
+          <div className="hidden md:block">
+            <div className="text-sm text-slate-500">{new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })}</div>
+            <h1 className="text-3xl font-bold tracking-tight">Namaste, Dukaandaar ji 🙏</h1>
+          </div>
+        </header>
         {err && <div className="mb-4 rounded-xl bg-red-50 p-3 text-red-800">Server se connect nahi ho paaya: {err}. Backend chal raha hai? <button className="underline" onClick={() => { setErr(''); refresh() }}>Retry</button></div>}
         {page === 'overview' && <Overview dash={dash} lang={lang} onSaved={refresh} openCustomer={(id) => { setPage('customers'); setOpenCustomer(id) }} />}
         {page === 'customers' && (openCustomer
@@ -48,20 +67,28 @@ export default function App() {
         {page === 'settings' && <Settings lang={lang} setLang={setLang} />}
       </main>
       <nav className="md:hidden fixed bottom-0 inset-x-0 grid grid-cols-4 border-t border-black/10 bg-white">
-        {nav.map(([p, l, i]) => (
-          <button key={p} onClick={() => go(p)} className={`py-2 text-xs font-medium ${page === p ? 'text-brand' : 'text-black/50'}`}><div className="text-lg" aria-hidden>{i}</div>{l}</button>
+        {nav.map(([p, l]) => (
+          <button key={p} onClick={() => go(p)} className={`flex flex-col items-center gap-0.5 py-2 text-xs font-medium ${page === p ? 'text-brand' : 'text-slate-400'}`}><Icon d={I[p]} />{l}</button>
         ))}
       </nav>
     </div>
   )
 }
 
-const Logo = () => <div className="mb-4 flex items-center gap-2 px-1 text-2xl font-bold text-brand"><span aria-hidden>📒</span>BolKhata</div>
+const Logo = () => (
+  <div className="mb-6 flex items-center gap-2.5 px-1 text-2xl font-bold tracking-tight">
+    <span className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-[#2f6bff] to-brand text-white shadow-md"><Icon d="M12 15a3 3 0 0 0 3-3V5a3 3 0 1 0-6 0v7a3 3 0 0 0 3 3Zm6-3a6 6 0 0 1-12 0m6 6v3" /></span>
+    <span>Bol<span className="text-sky-400 md:text-sky-300">Khata</span></span>
+  </div>
+)
 
-function Stat({ label, value, tone }: { label: string; value: string; tone?: 'due' | 'got' }) {
+function Stat({ label, value, tone, icon }: { label: string; value: string; tone?: 'due' | 'got'; icon?: string }) {
   return (
-    <div className="rounded-2xl border border-black/5 bg-white p-4 shadow-sm">
-      <div className="text-sm text-black/55">{label}</div>
+    <div className="card p-4 md:p-5">
+      <div className="flex items-center gap-2 text-sm text-slate-500">
+        {icon && <span className={`grid size-8 place-items-center rounded-lg ${tone === 'due' ? 'bg-orange-50 text-due' : tone === 'got' ? 'bg-green-50 text-got' : 'bg-brand-soft text-brand'}`}><Icon d={icon} className="size-4" /></span>}
+        {label}
+      </div>
       <div className={`mt-1 text-2xl font-bold md:text-3xl ${tone === 'due' ? 'text-due' : tone === 'got' ? 'text-got' : ''}`}>{value}</div>
     </div>
   )
@@ -73,7 +100,7 @@ function TxRow({ t, showName = true }: { t: Tx; showName?: boolean }) {
     <li className="flex items-center justify-between gap-3 py-3">
       <div className="min-w-0">
         {showName && <div className="truncate font-semibold">{t.customer_name}</div>}
-        <div className="truncate text-sm text-black/55">{credit ? 'Udhaar diya' : 'Payment mila'}{t.description ? ` · ${t.description}` : ''} · {when(t.created_at)}</div>
+        <div className="truncate text-sm text-slate-500">{credit ? 'Udhaar diya' : 'Payment mila'}{t.description ? ` · ${t.description}` : ''} · {when(t.created_at)}</div>
       </div>
       <div className={`shrink-0 text-lg font-bold ${credit ? 'text-due' : 'text-got'}`}>{credit ? '+' : '−'}{rs(t.amount)}</div>
     </li>
@@ -84,13 +111,13 @@ function Overview({ dash, lang, onSaved, openCustomer }: { dash: Dashboard | nul
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="Aaj ka udhaar (sales)" value={dash ? rs(dash.today_credit) : '…'} tone="due" />
-        <Stat label="Aaj mila (repayments)" value={dash ? rs(dash.today_payments) : '…'} tone="got" />
-        <Stat label="Kul baaki udhaar" value={dash ? rs(dash.total_outstanding) : '…'} tone="due" />
-        <Stat label="Grahak" value={dash ? String(dash.customer_count) : '…'} />
+        <Stat icon={I.up} label="Aaj ka udhaar" value={dash ? rs(dash.today_credit) : '…'} tone="due" />
+        <Stat icon={I.down} label="Aaj mila" value={dash ? rs(dash.today_payments) : '…'} tone="got" />
+        <Stat icon={I.wallet} label="Kul baaki udhaar" value={dash ? rs(dash.total_outstanding) : '…'} tone="due" />
+        <Stat icon={I.users} label="Grahak" value={dash ? String(dash.customer_count) : '…'} />
       </div>
       <Assistant lang={lang} onSaved={onSaved} openCustomer={openCustomer} />
-      <section className="rounded-2xl border border-black/5 bg-white p-4 shadow-sm md:p-6">
+      <section className="card p-4 md:p-6">
         <h2 className="text-lg font-semibold">Recent activity</h2>
         <ul className="divide-y divide-black/5">{dash?.recent.map((t) => <TxRow key={t.id} t={t} />)}</ul>
       </section>
@@ -189,12 +216,12 @@ function Assistant({ lang, onSaved, openCustomer }: { lang: Lang; onSaved: () =>
   const busy = phase !== 'idle'
 
   return (
-    <section className="rounded-3xl bg-brand p-5 text-white shadow-lg md:p-8">
+    <section className="hero relative overflow-hidden rounded-3xl p-5 text-white shadow-xl shadow-blue-900/20 md:p-8">
       <div className="flex flex-col items-center gap-5 md:flex-row md:items-start md:gap-8">
         <button
           onClick={() => (phase === 'idle' ? start() : phase === 'waiting' && micOk ? hear() : phase === 'listening' ? listener.current?.stop() : stop())}
           aria-label={phase === 'listening' ? 'Stop listening' : 'Start voice entry'}
-          className={`grid size-32 shrink-0 place-items-center rounded-full bg-white text-brand shadow-xl transition active:scale-95 md:size-40 ${phase === 'listening' ? 'listening' : ''}`}>
+          className={`grid size-32 shrink-0 place-items-center rounded-full bg-white text-brand shadow-2xl ring-8 ring-white/15 transition active:scale-95 md:size-40 ${phase === 'listening' ? 'listening' : ''}`}>
           <svg viewBox="0 0 24 24" className="size-14 md:size-16" fill="currentColor" aria-hidden>
             {phase === 'idle' || phase === 'waiting' || phase === 'listening'
               ? <path d="M12 15a3 3 0 0 0 3-3V5a3 3 0 1 0-6 0v7a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V22h2v-3.08A7 7 0 0 0 19 12h-2Z" />
@@ -213,11 +240,11 @@ function Assistant({ lang, onSaved, openCustomer }: { lang: Lang; onSaved: () =>
               {preview.duplicate && <div className="mb-2 rounded-lg bg-amber-100 px-3 py-1.5 text-sm text-amber-900">⚠️ Possible duplicate: same entry in the last few minutes</div>}
               {preview.status === 'new_customer' && <div className="mb-2 rounded-lg bg-brand-soft px-3 py-1.5 text-sm">✨ New customer will be created</div>}
               <dl className="grid grid-cols-3 gap-2 text-center">
-                <div><dt className="text-xs text-black/50">Grahak</dt><dd className="font-bold">{preview.customer?.name ?? preview.name}</dd></div>
-                <div><dt className="text-xs text-black/50">Rakam</dt><dd className="text-lg font-bold">{rs(preview.amount!)}</dd></div>
-                <div><dt className="text-xs text-black/50">Type</dt><dd className={`font-bold ${preview.intent === 'CREDIT' ? 'text-due' : 'text-got'}`}>{preview.intent === 'CREDIT' ? 'Udhaar' : 'Payment'}</dd></div>
+                <div><dt className="text-xs text-slate-500">Grahak</dt><dd className="font-bold">{preview.customer?.name ?? preview.name}</dd></div>
+                <div><dt className="text-xs text-slate-500">Rakam</dt><dd className="text-lg font-bold">{rs(preview.amount!)}</dd></div>
+                <div><dt className="text-xs text-slate-500">Type</dt><dd className={`font-bold ${preview.intent === 'CREDIT' ? 'text-due' : 'text-got'}`}>{preview.intent === 'CREDIT' ? 'Udhaar' : 'Payment'}</dd></div>
               </dl>
-              {preview.customer && <p className="mt-2 text-center text-sm text-black/60">Baaki: {rs(preview.customer.balance)} → <b>{rs(preview.new_balance!)}</b></p>}
+              {preview.customer && <p className="mt-2 text-center text-sm text-slate-600">Baaki: {rs(preview.customer.balance)} → <b>{rs(preview.new_balance!)}</b></p>}
               <div className="mt-3 grid grid-cols-2 gap-2">
                 <button onClick={() => reply('haan')} className="rounded-xl bg-brand py-3 text-lg font-semibold text-white">✓ Haan, save</button>
                 <button onClick={() => reply('nahi')} className="rounded-xl bg-black/5 py-3 text-lg font-semibold">✕ Nahi</button>
@@ -228,7 +255,7 @@ function Assistant({ lang, onSaved, openCustomer }: { lang: Lang; onSaved: () =>
             <div className="grid gap-2 sm:grid-cols-2">
               {preview.matches!.map((m) => (
                 <button key={m.id} onClick={() => reply(`#${m.id}`)} className="rounded-xl bg-white px-4 py-3 text-left text-ink">
-                  <div className="font-semibold">{m.name}</div><div className="text-sm text-black/55">Baaki {rs(m.balance)}</div>
+                  <div className="font-semibold">{m.name}</div><div className="text-sm text-slate-500">Baaki {rs(m.balance)}</div>
                 </button>
               ))}
             </div>
@@ -277,20 +304,20 @@ function Customers({ tick, open, onCreated }: { tick: number; open: (id: number)
         <button onClick={() => setAdding(!adding)} className="rounded-xl bg-brand px-4 py-2 font-semibold text-white">+ Add</button>
       </div>
       {adding && <AddCustomer done={() => { setAdding(false); onCreated() }} />}
-      <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="🔍 Search by name…" aria-label="Search customers" className="w-full rounded-xl border border-black/10 bg-white px-4 py-3 text-lg outline-none focus:border-brand" />
-      <ul className="divide-y divide-black/5 rounded-2xl border border-black/5 bg-white shadow-sm">
+      <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="🔍 Search by name…" aria-label="Search customers" className="card w-full px-4 py-3 text-lg outline-none focus:ring-2 focus:ring-brand/30" />
+      <ul className="card divide-y divide-slate-100 overflow-hidden">
         {list.map((c) => (
           <li key={c.id}>
-            <button onClick={() => open(c.id)} className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-brand-soft/50">
+            <button onClick={() => open(c.id)} className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-slate-50">
               <div className="flex min-w-0 items-center gap-3">
-                <div className="grid size-10 shrink-0 place-items-center rounded-full bg-brand-soft font-bold text-brand">{c.name[0]}</div>
-                <div className="min-w-0"><div className="truncate font-semibold">{c.name}</div><div className="text-sm text-black/50">{c.last_activity ? when(c.last_activity) : 'No entries yet'}</div></div>
+                <div className={`grid size-10 shrink-0 place-items-center rounded-full font-bold ${AV[c.id % AV.length]}`}>{c.name.split(' ').map((w) => w[0]).slice(0, 2).join('')}</div>
+                <div className="min-w-0"><div className="truncate font-semibold">{c.name}</div><div className="text-sm text-slate-500">{c.last_activity ? when(c.last_activity) : 'No entries yet'}</div></div>
               </div>
-              <div className={`text-lg font-bold ${c.balance > 0 ? 'text-due' : 'text-got'}`}>{rs(c.balance)}<div className="text-right text-xs font-normal text-black/45">{c.balance > 0 ? 'baaki' : c.balance < 0 ? 'advance' : 'clear'}</div></div>
+              <div className={`text-lg font-bold ${c.balance > 0 ? 'text-due' : 'text-got'}`}>{rs(c.balance)}<div className="text-right text-xs font-normal text-slate-400">{c.balance > 0 ? 'baaki' : c.balance < 0 ? 'advance' : 'clear'}</div></div>
             </button>
           </li>
         ))}
-        {!list.length && <li className="p-6 text-center text-black/50">Koi grahak nahi mila</li>}
+        {!list.length && <li className="p-6 text-center text-slate-500">Koi grahak nahi mila</li>}
       </ul>
     </div>
   )
@@ -324,17 +351,17 @@ function CustomerDetail({ id, tick, back }: { id: number; tick: number; back: ()
   return (
     <div className="space-y-4">
       <button onClick={back} className="text-brand font-medium">← All customers</button>
-      <div><h1 className="text-2xl font-bold">{c.name}</h1>{c.phone && <p className="text-black/55">📞 {c.phone}</p>}</div>
+      <div><h1 className="text-2xl font-bold">{c.name}</h1>{c.phone && <p className="text-slate-500">📞 {c.phone}</p>}</div>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Opening balance" value={rs(c.opening_balance)} />
         <Stat label="Udhaar diya" value={rs(credit)} tone="due" />
         <Stat label="Payment mila" value={rs(paid)} tone="got" />
         <Stat label="Outstanding" value={rs(c.balance)} tone={c.balance > 0 ? 'due' : 'got'} />
       </div>
-      <section className="rounded-2xl border border-black/5 bg-white p-4 shadow-sm">
+      <section className="card p-4">
         <h2 className="font-semibold">Ledger</h2>
         <ul className="divide-y divide-black/5">{c.transactions.map((t) => <TxRow key={t.id} t={t} showName={false} />)}</ul>
-        {!c.transactions.length && <p className="py-6 text-center text-black/50">Abhi koi entry nahi</p>}
+        {!c.transactions.length && <p className="py-6 text-center text-slate-500">Abhi koi entry nahi</p>}
       </section>
     </div>
   )
@@ -346,7 +373,7 @@ function Transactions({ tick }: { tick: number }) {
   return (
     <div className="space-y-4">
       <h1 className="text-2xl font-bold">Transactions</h1>
-      <ul className="divide-y divide-black/5 rounded-2xl border border-black/5 bg-white px-4 shadow-sm">{list.map((t) => <TxRow key={t.id} t={t} />)}</ul>
+      <ul className="card divide-y divide-slate-100 px-4">{list.map((t) => <TxRow key={t.id} t={t} />)}</ul>
     </div>
   )
 }
@@ -355,7 +382,7 @@ function Settings({ lang, setLang }: { lang: Lang; setLang: (l: Lang) => void })
   return (
     <div className="max-w-lg space-y-4">
       <h1 className="text-2xl font-bold">Settings</h1>
-      <fieldset className="space-y-2 rounded-2xl border border-black/5 bg-white p-4 shadow-sm">
+      <fieldset className="space-y-2 card p-4">
         <legend className="px-1 font-semibold">Bhasha / Language</legend>
         {(Object.keys(LANGS) as Lang[]).map((k) => (
           <label key={k} className={`flex cursor-pointer items-center gap-3 rounded-xl p-3 ${lang === k ? 'bg-brand-soft' : ''}`}>
@@ -363,7 +390,7 @@ function Settings({ lang, setLang }: { lang: Lang; setLang: (l: Lang) => void })
             <span className="text-lg">{LANGS[k].label}</span>
           </label>
         ))}
-        <p className="text-sm text-black/55">Hindi listens in Devanagari (hi-IN); Hinglish listens as Indian English (en-IN). Replies are spoken in Hindi.</p>
+        <p className="text-sm text-slate-500">Hindi listens in Devanagari (hi-IN); Hinglish listens as Indian English (en-IN). Replies are spoken in Hindi.</p>
       </fieldset>
     </div>
   )
