@@ -1,0 +1,17 @@
+services:
+  backend:
+    build: ./backend
+    environment:
+      DATABASE_PATH: /data/bolkhata.db
+      DUPLICATE_WINDOW_MINUTES: ${DUPLICATE_WINDOW_MINUTES:-5}
+    volumes: [bolkhata-data:/data]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health')"]
+      interval: 5s
+      retries: 10
+  frontend:
+    build: ./frontend
+    ports: ["${FRONTEND_PORT:-3000}:80"]
+    depends_on: { backend: { condition: service_healthy } }
+volumes:
+  bolkhata-data:

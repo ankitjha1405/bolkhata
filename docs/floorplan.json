@@ -1,0 +1,93 @@
+{
+ "title": "BolKhata",
+ "subtitle": "Voice-first Hindi/Hinglish credit ledger for kirana shops",
+ "wings": [
+  {
+   "name": "Browser (React, Chrome)",
+   "rooms": [
+    {
+     "id": "mic",
+     "label": "Voice assistant",
+     "note": "Web Speech in + out"
+    },
+    {
+     "id": "overview",
+     "label": "Overview",
+     "note": "Metrics, mic, recent"
+    },
+    {
+     "id": "customers",
+     "label": "Customers",
+     "note": "Search, add, ledger"
+    },
+    {
+     "id": "txs",
+     "label": "Transactions",
+     "note": "Full history"
+    },
+    {
+     "id": "settings",
+     "label": "Settings",
+     "note": "Hindi / Hinglish"
+    }
+   ]
+  },
+  {
+   "name": "API (FastAPI)",
+   "rooms": [
+    {
+     "id": "preview",
+     "label": "POST /tx/preview",
+     "note": "Parse + validate, no write"
+    },
+    {
+     "id": "parser",
+     "label": "parser.py",
+     "note": "Name, amount, type"
+    },
+    {
+     "id": "reads",
+     "label": "GET /api/* reads",
+     "note": "Balances computed"
+    },
+    {
+     "id": "save",
+     "label": "POST /transactions",
+     "note": "Atomic, idempotent"
+    }
+   ]
+  },
+  {
+   "name": "Data",
+   "rooms": [
+    {
+     "id": "db",
+     "label": "SQLite",
+     "note": "Docker volume"
+    }
+   ]
+  }
+ ],
+ "links": [
+  [
+   "mic",
+   "preview"
+  ],
+  [
+   "preview",
+   "parser"
+  ],
+  [
+   "overview",
+   "reads"
+  ],
+  [
+   "save",
+   "db"
+  ],
+  [
+   "reads",
+   "db"
+  ]
+ ]
+}

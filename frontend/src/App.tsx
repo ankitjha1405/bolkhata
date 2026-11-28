@@ -1,0 +1,370 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { api, rs, when, type Customer, type Dashboard, type Preview, type Tx } from './api'
+import { LANGS, canListen, listen, speak, type Lang, type Listener } from './voice'
+
+type Page = 'overview' | 'customers' | 'transactions' | 'settings'
+type Phase = 'idle' | 'speaking' | 'listening' | 'waiting' | 'thinking'
+const SAMPLES = [
+  'Ramesh ko 250 rupaye ka samaan udhaar diya',
+  'Suresh ne 200 rupaye wapas diye',
+  'सुनीता को पांच सौ रुपये उधार दिए',
+  'Mohan ka balance kitna hai',
+  'Kamla ko 90 rupaye udhaar',
+  'kul udhaar kitna hai',
+]
+const store = { get: (k: string) => { try { return localStorage.getItem(k) } catch { return null } }, set: (k: string, v: string) => { try { localStorage.setItem(k, v) } catch { /* private mode */ } } }
+
+export default function App() {
+  const [page, setPage] = useState<Page>('overview')
+  const [lang, setLang] = useState<Lang>((store.get('lang') as Lang) || 'hinglish')
+  const [dash, setDash] = useState<Dashboard | null>(null)
+  const [openCustomer, setOpenCustomer] = useState<number | null>(null)
+  const [tick, setTick] = useState(0) // bump to refetch lists
+  const [err, setErr] = useState('')
+  const refresh = useCallback(() => { api.dashboard().then(setDash).catch((e) => setErr(e.message)); setTick((t) => t + 1) }, [])
+  useEffect(refresh, [refresh])
+  useEffect(() => store.set('lang', lang), [lang])
+
+  const nav: [Page, string, string][] = [['overview', 'Overview', '🏠'], ['customers', 'Customers', '👥'], ['transactions', 'Transactions', '📒'], ['settings', 'Settings', '⚙️']]
+  const go = (p: Page) => { setPage(p); setOpenCustomer(null) }
+  return (
+    <div className="min-h-screen md:flex">
+      <aside className="hidden md:flex w-60 shrink-0 flex-col gap-1 border-r border-black/5 bg-white/60 p-4">
+        <Logo />
+        {nav.map(([p, l, i]) => (
+          <button key={p} onClick={() => go(p)} className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[15px] font-medium ${page === p ? 'bg-brand text-white' : 'hover:bg-brand-soft'}`}>
+            <span aria-hidden>{i}</span>{l}
+          </button>
+        ))}
+      </aside>
+      <main className="flex-1 px-4 pb-28 pt-4 md:px-8 md:pb-10 md:pt-8 max-w-6xl">
+        <div className="md:hidden mb-4"><Logo /></div>
+        {err && <div className="mb-4 rounded-xl bg-red-50 p-3 text-red-800">Server se connect nahi ho paaya: {err}. Backend chal raha hai? <button className="underline" onClick={() => { setErr(''); refresh() }}>Retry</button></div>}
+        {page === 'overview' && <Overview dash={dash} lang={lang} onSaved={refresh} openCustomer={(id) => { setPage('customers'); setOpenCustomer(id) }} />}
+        {page === 'customers' && (openCustomer
+          ? <CustomerDetail id={openCustomer} tick={tick} back={() => setOpenCustomer(null)} />
+          : <Customers tick={tick} open={setOpenCustomer} onCreated={refresh} />)}
+        {page === 'transactions' && <Transactions tick={tick} />}
+        {page === 'settings' && <Settings lang={lang} setLang={setLang} />}
+      </main>
+      <nav className="md:hidden fixed bottom-0 inset-x-0 grid grid-cols-4 border-t border-black/10 bg-white">
+        {nav.map(([p, l, i]) => (
+          <button key={p} onClick={() => go(p)} className={`py-2 text-xs font-medium ${page === p ? 'text-brand' : 'text-black/50'}`}><div className="text-lg" aria-hidden>{i}</div>{l}</button>
+        ))}
+      </nav>
+    </div>
+  )
+}
+
+const Logo = () => <div className="mb-4 flex items-center gap-2 px-1 text-2xl font-bold text-brand"><span aria-hidden>📒</span>BolKhata</div>
+
+function Stat({ label, value, tone }: { label: string; value: string; tone?: 'due' | 'got' }) {
+  return (
+    <div className="rounded-2xl border border-black/5 bg-white p-4 shadow-sm">
+      <div className="text-sm text-black/55">{label}</div>
+      <div className={`mt-1 text-2xl font-bold md:text-3xl ${tone === 'due' ? 'text-due' : tone === 'got' ? 'text-got' : ''}`}>{value}</div>
+    </div>
+  )
+}
+
+function TxRow({ t, showName = true }: { t: Tx; showName?: boolean }) {
+  const credit = t.type === 'CREDIT'
+  return (
+    <li className="flex items-center justify-between gap-3 py-3">
+      <div className="min-w-0">
+        {showName && <div className="truncate font-semibold">{t.customer_name}</div>}
+        <div className="truncate text-sm text-black/55">{credit ? 'Udhaar diya' : 'Payment mila'}{t.description ? ` · ${t.description}` : ''} · {when(t.created_at)}</div>
+      </div>
+      <div className={`shrink-0 text-lg font-bold ${credit ? 'text-due' : 'text-got'}`}>{credit ? '+' : '−'}{rs(t.amount)}</div>
+    </li>
+  )
+}
+
+function Overview({ dash, lang, onSaved, openCustomer }: { dash: Dashboard | null; lang: Lang; onSaved: () => void; openCustomer: (id: number) => void }) {
+  return (
+    <div className="space-y-6">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Stat label="Aaj ka udhaar (sales)" value={dash ? rs(dash.today_credit) : '…'} tone="due" />
+        <Stat label="Aaj mila (repayments)" value={dash ? rs(dash.today_payments) : '…'} tone="got" />
+        <Stat label="Kul baaki udhaar" value={dash ? rs(dash.total_outstanding) : '…'} tone="due" />
+        <Stat label="Grahak" value={dash ? String(dash.customer_count) : '…'} />
+      </div>
+      <Assistant lang={lang} onSaved={onSaved} openCustomer={openCustomer} />
+      <section className="rounded-2xl border border-black/5 bg-white p-4 shadow-sm md:p-6">
+        <h2 className="text-lg font-semibold">Recent activity</h2>
+        <ul className="divide-y divide-black/5">{dash?.recent.map((t) => <TxRow key={t.id} t={t} />)}</ul>
+      </section>
+    </div>
+  )
+}
+
+function Assistant({ lang, onSaved, openCustomer }: { lang: Lang; onSaved: () => void; openCustomer: (id: number) => void }) {
+  const [phase, setPhase] = useState<Phase>('idle')
+  const [bot, setBot] = useState('Mic dabaiye aur boliye — jaise "Ramesh ko 250 rupaye udhaar diya".')
+  const [heard, setHeard] = useState('')
+  const [preview, setPreview] = useState<Preview | null>(null)
+  const [saved, setSaved] = useState<Customer | null>(null)
+  const [micOk, setMicOk] = useState(canListen)
+  const [typed, setTyped] = useState('')
+  const answer = useRef<((s: string) => void) | null>(null)
+  const listener = useRef<Listener | null>(null)
+  const session = useRef(0)
+
+  const say = async (text: string) => { setBot(text); setPhase('speaking'); await speak(text, lang) }
+
+  const hear = useCallback(() => {
+    setPhase('listening'); setHeard('')
+    listen(lang, setHeard, (l) => (listener.current = l))
+      .then((t) => (t ? answer.current?.(t) : setPhase('waiting')))
+      .catch((e) => { if (e.message === 'not-allowed') setMicOk(false); setPhase('waiting') })
+  }, [lang])
+
+  /** Wait for the next user reply: voice, a button, or typing — whichever comes first. */
+  const ask = (useMic = micOk) => new Promise<string>((resolve) => {
+    answer.current = (s) => { answer.current = null; listener.current?.stop(); setHeard(s); setPhase('thinking'); resolve(s) }
+    if (useMic) hear(); else setPhase('waiting')
+  })
+
+  const yesNo = async (id: number): Promise<boolean | null> => {
+    for (let i = 0; i < 3; i++) {
+      const a = await ask()
+      if (session.current !== id) return null
+      const r = (await api.yesno(a)).answer
+      if (r) return r === 'yes'
+      await say('Haan ya nahi boliye.')
+    }
+    return false
+  }
+
+  const handle = async (text: string, id: number, customerId?: number): Promise<void> => {
+    setHeard(text); setPhase('thinking'); setSaved(null)
+    let p: Preview
+    try { p = await api.preview(text, customerId) } catch (e) { setBot(`Error: ${(e as Error).message}`); setPhase('idle'); return }
+    if (session.current !== id) return
+    setPreview(p)
+    await say(p.say)
+    if (session.current !== id) return
+    const requestId = crypto.randomUUID()
+    switch (p.status) {
+      case 'confirm':
+      case 'new_customer': {
+        const ok = await yesNo(id)
+        if (ok === null) return
+        if (!ok) { setPreview(null); await say('Theek hai, entry radd kar di.'); break }
+        try {
+          const r = await api.save({ customer_id: p.customer?.id, new_customer_name: p.customer ? undefined : p.name!, type: p.intent, amount: p.amount!, description: text, request_id: requestId })
+          setPreview(null); setSaved(r.customer); onSaved()
+          await say(r.say)
+        } catch (e) { await say(`Entry save nahi hui: ${(e as Error).message}`) }
+        break
+      }
+      case 'ambiguous': {
+        const a = await ask()
+        if (session.current !== id) return
+        const pick = a.startsWith('#') ? Number(a.slice(1)) : (await api.customers(a)).find((c) => p.matches!.some((m) => m.id === c.id))?.id
+        if (pick) return handle(text, id, pick)
+        await say('Grahak nahi mila. Entry radd kar di.'); setPreview(null)
+        break
+      }
+      case 'missing_amount': { const a = await ask(); if (session.current === id) return handle(`${text} ${a}`, id, customerId) ; return }
+      case 'missing_customer': { const a = await ask(); if (session.current === id) return handle(`${a} ko ${text}`, id) ; return }
+      case 'unclear': case 'invalid_amount': { const a = await ask(); if (session.current === id) return handle(a, id) ; return }
+      default: if (p.customer && p.status === 'answer') setSaved(p.customer)
+    }
+    if (session.current === id) setPhase('idle')
+  }
+
+  const start = async (first?: string) => {
+    const id = ++session.current
+    setPreview(null); setSaved(null)
+    if (first) return handle(first, id)
+    await say('Namaste! Aaj kya entry karni hai?')
+    if (session.current !== id) return
+    const t = await ask()
+    if (session.current === id) await handle(t, id)
+  }
+
+  const stop = () => { session.current++; answer.current = null; listener.current?.stop(); speechSynthesis.cancel(); setPreview(null); setPhase('idle'); setBot('Ruk gaya. Mic dabaiye aur dobara boliye.') }
+  const reply = (s: string) => (answer.current ? answer.current(s) : start(s))
+  const busy = phase !== 'idle'
+
+  return (
+    <section className="rounded-3xl bg-brand p-5 text-white shadow-lg md:p-8">
+      <div className="flex flex-col items-center gap-5 md:flex-row md:items-start md:gap-8">
+        <button
+          onClick={() => (phase === 'idle' ? start() : phase === 'waiting' && micOk ? hear() : phase === 'listening' ? listener.current?.stop() : stop())}
+          aria-label={phase === 'listening' ? 'Stop listening' : 'Start voice entry'}
+          className={`grid size-32 shrink-0 place-items-center rounded-full bg-white text-brand shadow-xl transition active:scale-95 md:size-40 ${phase === 'listening' ? 'listening' : ''}`}>
+          <svg viewBox="0 0 24 24" className="size-14 md:size-16" fill="currentColor" aria-hidden>
+            {phase === 'idle' || phase === 'waiting' || phase === 'listening'
+              ? <path d="M12 15a3 3 0 0 0 3-3V5a3 3 0 1 0-6 0v7a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V22h2v-3.08A7 7 0 0 0 19 12h-2Z" />
+              : <rect x="6" y="6" width="12" height="12" rx="2" />}
+          </svg>
+        </button>
+        <div className="w-full min-w-0 flex-1 space-y-3">
+          <div className="text-sm uppercase tracking-wide text-white/60">
+            {{ idle: 'Tap to speak', speaking: 'BolKhata bol raha hai…', listening: 'Sun raha hoon…', waiting: micOk ? 'Mic dabaiye ya neeche chuniye' : 'Neeche chuniye ya likhiye', thinking: 'Samajh raha hoon…' }[phase]}
+          </div>
+          <p className="text-xl font-semibold leading-snug md:text-2xl" aria-live="polite">{bot}</p>
+          {heard && <p className="rounded-xl bg-white/10 px-3 py-2 text-white/90">🗣️ “{heard}”</p>}
+
+          {preview && ['confirm', 'new_customer'].includes(preview.status) && (
+            <div className="rounded-2xl bg-white p-4 text-ink">
+              {preview.duplicate && <div className="mb-2 rounded-lg bg-amber-100 px-3 py-1.5 text-sm text-amber-900">⚠️ Possible duplicate: same entry in the last few minutes</div>}
+              {preview.status === 'new_customer' && <div className="mb-2 rounded-lg bg-brand-soft px-3 py-1.5 text-sm">✨ New customer will be created</div>}
+              <dl className="grid grid-cols-3 gap-2 text-center">
+                <div><dt className="text-xs text-black/50">Grahak</dt><dd className="font-bold">{preview.customer?.name ?? preview.name}</dd></div>
+                <div><dt className="text-xs text-black/50">Rakam</dt><dd className="text-lg font-bold">{rs(preview.amount!)}</dd></div>
+                <div><dt className="text-xs text-black/50">Type</dt><dd className={`font-bold ${preview.intent === 'CREDIT' ? 'text-due' : 'text-got'}`}>{preview.intent === 'CREDIT' ? 'Udhaar' : 'Payment'}</dd></div>
+              </dl>
+              {preview.customer && <p className="mt-2 text-center text-sm text-black/60">Baaki: {rs(preview.customer.balance)} → <b>{rs(preview.new_balance!)}</b></p>}
+              <div className="mt-3 grid grid-cols-2 gap-2">
+                <button onClick={() => reply('haan')} className="rounded-xl bg-brand py-3 text-lg font-semibold text-white">✓ Haan, save</button>
+                <button onClick={() => reply('nahi')} className="rounded-xl bg-black/5 py-3 text-lg font-semibold">✕ Nahi</button>
+              </div>
+            </div>
+          )}
+          {preview?.status === 'ambiguous' && (
+            <div className="grid gap-2 sm:grid-cols-2">
+              {preview.matches!.map((m) => (
+                <button key={m.id} onClick={() => reply(`#${m.id}`)} className="rounded-xl bg-white px-4 py-3 text-left text-ink">
+                  <div className="font-semibold">{m.name}</div><div className="text-sm text-black/55">Baaki {rs(m.balance)}</div>
+                </button>
+              ))}
+            </div>
+          )}
+          {saved && (
+            <button onClick={() => openCustomer(saved.id)} className="w-full rounded-2xl bg-white/15 px-4 py-3 text-left hover:bg-white/25">
+              ✅ <b>{saved.name}</b> — total baaki <b>{rs(saved.balance)}</b> · <span className="underline">Khata dekhein</span>
+            </button>
+          )}
+
+          {!micOk && (
+            <div className="rounded-xl bg-amber-50 p-3 text-sm text-amber-950">
+              {canListen
+                ? <>🎤 Microphone blocked. Chrome address bar mein 🔒 icon → <b>Microphone → Allow</b> karke page reload kariye. Tab tak neeche ke sample ya typing se demo chalaiye.</>
+                : <>Yeh browser voice input support nahi karta. Chrome use kariye, ya neeche ke sample / typing se demo chalaiye.</>}
+            </div>
+          )}
+          <form onSubmit={(e) => { e.preventDefault(); if (typed.trim()) { reply(typed.trim()); setTyped('') } }} className="flex gap-2">
+            <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Ya yahan likhiye (correction / fallback)…" aria-label="Type a transaction"
+              className="min-w-0 flex-1 rounded-xl bg-white/10 px-3 py-2 text-white placeholder:text-white/50 outline-none focus:bg-white/20" />
+            <button className="rounded-xl bg-white/20 px-4 font-semibold">Bhejo</button>
+          </form>
+          {!busy && (
+            <div>
+              <div className="mb-1.5 text-xs uppercase tracking-wide text-white/50">Demo: try a sample sentence</div>
+              <div className="flex flex-wrap gap-2">
+                {SAMPLES.map((s) => <button key={s} onClick={() => start(s)} className="rounded-full bg-white/10 px-3 py-1.5 text-sm hover:bg-white/20">{s}</button>)}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </section>
+  )
+}
+
+function Customers({ tick, open, onCreated }: { tick: number; open: (id: number) => void; onCreated: () => void }) {
+  const [q, setQ] = useState('')
+  const [list, setList] = useState<Customer[]>([])
+  const [adding, setAdding] = useState(false)
+  useEffect(() => { const t = setTimeout(() => api.customers(q).then(setList), 200); return () => clearTimeout(t) }, [q, tick])
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold">Customers</h1>
+        <button onClick={() => setAdding(!adding)} className="rounded-xl bg-brand px-4 py-2 font-semibold text-white">+ Add</button>
+      </div>
+      {adding && <AddCustomer done={() => { setAdding(false); onCreated() }} />}
+      <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="🔍 Search by name…" aria-label="Search customers" className="w-full rounded-xl border border-black/10 bg-white px-4 py-3 text-lg outline-none focus:border-brand" />
+      <ul className="divide-y divide-black/5 rounded-2xl border border-black/5 bg-white shadow-sm">
+        {list.map((c) => (
+          <li key={c.id}>
+            <button onClick={() => open(c.id)} className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-brand-soft/50">
+              <div className="flex min-w-0 items-center gap-3">
+                <div className="grid size-10 shrink-0 place-items-center rounded-full bg-brand-soft font-bold text-brand">{c.name[0]}</div>
+                <div className="min-w-0"><div className="truncate font-semibold">{c.name}</div><div className="text-sm text-black/50">{c.last_activity ? when(c.last_activity) : 'No entries yet'}</div></div>
+              </div>
+              <div className={`text-lg font-bold ${c.balance > 0 ? 'text-due' : 'text-got'}`}>{rs(c.balance)}<div className="text-right text-xs font-normal text-black/45">{c.balance > 0 ? 'baaki' : c.balance < 0 ? 'advance' : 'clear'}</div></div>
+            </button>
+          </li>
+        ))}
+        {!list.length && <li className="p-6 text-center text-black/50">Koi grahak nahi mila</li>}
+      </ul>
+    </div>
+  )
+}
+
+function AddCustomer({ done }: { done: () => void }) {
+  const [f, setF] = useState({ name: '', phone: '', opening_balance: '' })
+  const [err, setErr] = useState('')
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault()
+    api.createCustomer({ name: f.name, phone: f.phone || undefined, opening_balance: Number(f.opening_balance || 0) }).then(done).catch((e) => setErr(e.message))
+  }
+  const cls = 'rounded-xl border border-black/10 bg-white px-3 py-2 outline-none focus:border-brand'
+  return (
+    <form onSubmit={submit} className="grid gap-2 rounded-2xl bg-brand-soft p-4 sm:grid-cols-4">
+      <input required className={cls} placeholder="Name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
+      <input className={cls} placeholder="Phone (optional)" inputMode="tel" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} />
+      <input className={cls} placeholder="Opening balance ₹" type="number" min="0" step="any" value={f.opening_balance} onChange={(e) => setF({ ...f, opening_balance: e.target.value })} />
+      <button className="rounded-xl bg-brand py-2 font-semibold text-white">Save</button>
+      {err && <p className="text-sm text-red-700 sm:col-span-4">{err}</p>}
+    </form>
+  )
+}
+
+function CustomerDetail({ id, tick, back }: { id: number; tick: number; back: () => void }) {
+  const [c, setC] = useState<(Customer & { transactions: Tx[] }) | null>(null)
+  useEffect(() => { api.customer(id).then(setC) }, [id, tick])
+  if (!c) return <p>Loading…</p>
+  const credit = c.transactions.filter((t) => t.type === 'CREDIT').reduce((s, t) => s + t.amount, 0)
+  const paid = c.transactions.filter((t) => t.type === 'PAYMENT').reduce((s, t) => s + t.amount, 0)
+  return (
+    <div className="space-y-4">
+      <button onClick={back} className="text-brand font-medium">← All customers</button>
+      <div><h1 className="text-2xl font-bold">{c.name}</h1>{c.phone && <p className="text-black/55">📞 {c.phone}</p>}</div>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Stat label="Opening balance" value={rs(c.opening_balance)} />
+        <Stat label="Udhaar diya" value={rs(credit)} tone="due" />
+        <Stat label="Payment mila" value={rs(paid)} tone="got" />
+        <Stat label="Outstanding" value={rs(c.balance)} tone={c.balance > 0 ? 'due' : 'got'} />
+      </div>
+      <section className="rounded-2xl border border-black/5 bg-white p-4 shadow-sm">
+        <h2 className="font-semibold">Ledger</h2>
+        <ul className="divide-y divide-black/5">{c.transactions.map((t) => <TxRow key={t.id} t={t} showName={false} />)}</ul>
+        {!c.transactions.length && <p className="py-6 text-center text-black/50">Abhi koi entry nahi</p>}
+      </section>
+    </div>
+  )
+}
+
+function Transactions({ tick }: { tick: number }) {
+  const [list, setList] = useState<Tx[]>([])
+  useEffect(() => { api.transactions().then(setList) }, [tick])
+  return (
+    <div className="space-y-4">
+      <h1 className="text-2xl font-bold">Transactions</h1>
+      <ul className="divide-y divide-black/5 rounded-2xl border border-black/5 bg-white px-4 shadow-sm">{list.map((t) => <TxRow key={t.id} t={t} />)}</ul>
+    </div>
+  )
+}
+
+function Settings({ lang, setLang }: { lang: Lang; setLang: (l: Lang) => void }) {
+  return (
+    <div className="max-w-lg space-y-4">
+      <h1 className="text-2xl font-bold">Settings</h1>
+      <fieldset className="space-y-2 rounded-2xl border border-black/5 bg-white p-4 shadow-sm">
+        <legend className="px-1 font-semibold">Bhasha / Language</legend>
+        {(Object.keys(LANGS) as Lang[]).map((k) => (
+          <label key={k} className={`flex cursor-pointer items-center gap-3 rounded-xl p-3 ${lang === k ? 'bg-brand-soft' : ''}`}>
+            <input type="radio" name="lang" checked={lang === k} onChange={() => setLang(k)} className="accent-brand size-5" />
+            <span className="text-lg">{LANGS[k].label}</span>
+          </label>
+        ))}
+        <p className="text-sm text-black/55">Hindi listens in Devanagari (hi-IN); Hinglish listens as Indian English (en-IN). Replies are spoken in Hindi.</p>
+      </fieldset>
+    </div>
+  )
+}

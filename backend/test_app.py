@@ -1,0 +1,46 @@
+import os, tempfile
+os.environ["DATABASE_PATH"] = tempfile.mktemp(suffix=".db")
+from fastapi.testclient import TestClient
+import parser as P, main
+
+c = TestClient(main.app)
+
+def test_parser():
+    d = P.detect("Ramesh ko 250 rupaye ka samaan udhaar diya")
+    assert (d["intent"], d["name"], d["amount"]) == ("CREDIT", "ramesh", 250)
+    d = P.detect("रमेश को 250 रुपये का सामान उधार दिया")
+    assert (d["intent"], d["name"], d["amount"]) == ("CREDIT", "ramesh", 250), d
+    d = P.detect("Suresh ne 100 rupaye wapas diye")
+    assert (d["intent"], d["name"], d["amount"]) == ("PAYMENT", "suresh", 100)
+    d = P.detect("सुनीता ने पांच सौ रुपये जमा किए")
+    assert (d["intent"], d["name"], d["amount"]) == ("PAYMENT", "suneetaa", 500), d
+    assert P.match_customers(d["name"], [{"id": 1, "name": "Sunita Devi"}, {"id": 2, "name": "Suresh"}])[0]["id"] == 1
+    assert P.detect("Mohan ko dedh hazaar udhaar")["amount"] == 1500
+    assert P.detect("Ramesh ka balance kitna hai")["intent"] == "QUERY_CUSTOMER"
+    assert P.detect("kul udhaar kitna hai")["intent"] == "QUERY_TOTAL"
+    assert P.detect("Sharma ji ko 50 udhaar")["name"] == "sharma"
+    assert P.yes_no("हाँ जोड़ दो") == "yes" and P.yes_no("nahi cancel karo") == "no"
+
+def test_flow():
+    r = c.post("/api/transactions/preview", json={"text": "Ramesh ko 250 rupaye ka samaan udhaar diya"}).json()
+    assert r["status"] == "confirm" and r["customer"]["name"] == "Ramesh Kumar" and r["new_balance"] == 750, r
+    s = c.post("/api/transactions", json={"customer_id": r["customer"]["id"], "type": "CREDIT", "amount": 250, "request_id": "abc"})
+    assert s.status_code == 201 and s.json()["customer"]["balance"] == 750
+    again = c.post("/api/transactions", json={"customer_id": r["customer"]["id"], "type": "CREDIT", "amount": 250, "request_id": "abc"}).json()
+    assert again["duplicate_submit"] and again["customer"]["balance"] == 750
+    assert c.post("/api/transactions/preview", json={"text": "Ramesh ko 250 udhaar"}).json()["duplicate"] is True
+    # PRD example: 500 + 250 - 100 = 650
+    c.post("/api/transactions", json={"customer_id": r["customer"]["id"], "type": "PAYMENT", "amount": 100})
+    assert c.get(f"/api/customers/{r['customer']['id']}").json()["balance"] == 650
+
+def test_edges():
+    p = lambda t: c.post("/api/transactions/preview", json={"text": t}).json()["status"]
+    assert p("Ramesh ko udhaar diya") == "missing_amount"
+    assert p("250 udhaar diya") == "missing_customer"
+    assert p("Kamla ko 90 udhaar") == "new_customer"
+    assert p("namaste") == "unclear"
+    c.post("/api/customers", json={"name": "Ramesh Verma"})
+    assert p("Ramesh ko 10 udhaar") == "ambiguous"
+    assert c.post("/api/transactions", json={"customer_id": 1, "type": "CREDIT", "amount": -5}).status_code == 422
+    n = c.post("/api/transactions", json={"new_customer_name": "kamla", "type": "CREDIT", "amount": 90}).json()
+    assert n["customer"]["name"] == "Kamla" and n["customer"]["balance"] == 90

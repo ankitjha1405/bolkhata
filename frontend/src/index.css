@@ -1,0 +1,13 @@
+@import "tailwindcss";
+@theme {
+  --color-paper: #faf8f3;
+  --color-ink: #1c2421;
+  --color-brand: #14532d;
+  --color-brand-soft: #e7f0ea;
+  --color-due: #c2410c;
+  --color-got: #15803d;
+  --font-sans: "Inter", "Noto Sans Devanagari", system-ui, sans-serif;
+}
+body { @apply bg-paper text-ink antialiased; }
+@keyframes ring { 0% { box-shadow: 0 0 0 0 rgb(20 83 45 / .45) } 100% { box-shadow: 0 0 0 28px rgb(20 83 45 / 0) } }
+.listening { animation: ring 1.2s ease-out infinite; }

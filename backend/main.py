@@ -1,0 +1,222 @@
+import os, sqlite3, uuid
+from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel, Field
+import parser as P
+
+DB = os.getenv("DATABASE_PATH", "bolkhata.db")
+DUP_WINDOW_MIN = int(os.getenv("DUPLICATE_WINDOW_MINUTES", "5"))
+app = FastAPI(title="BolKhata API")
+
+
+@contextmanager
+def db():
+    con = sqlite3.connect(DB)
+    con.row_factory = sqlite3.Row
+    con.execute("PRAGMA foreign_keys=ON")
+    try:
+        with con:  # one transaction: commit on success, rollback on error
+            yield con
+    finally:
+        con.close()
+
+
+def now():
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def init():
+    with db() as c:
+        c.executescript("""
+        CREATE TABLE IF NOT EXISTS customers(id INTEGER PRIMARY KEY, name TEXT NOT NULL, phone TEXT,
+          opening_balance REAL NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS transactions(id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id),
+          type TEXT NOT NULL CHECK(type IN ('CREDIT','PAYMENT')), amount REAL NOT NULL CHECK(amount > 0),
+          description TEXT, created_at TEXT NOT NULL, request_id TEXT UNIQUE);
+        """)
+        if c.execute("SELECT COUNT(*) FROM customers").fetchone()[0] == 0:
+            seed(c)
+
+
+def seed(c):
+    t0 = datetime.now(timezone.utc)
+    ago = lambda **k: (t0 - timedelta(**k)).isoformat(timespec="seconds")
+    people = [("Ramesh Kumar", "9876500001", 500), ("Suresh Yadav", "9876500002", 0), ("Sunita Devi", None, 1200),
+              ("Mohan Lal", "9876500004", 300), ("Priya Sharma", None, 0), ("Rajesh Gupta", "9876500006", 800)]
+    for n, p, ob in people:
+        c.execute("INSERT INTO customers(name,phone,opening_balance,created_at) VALUES(?,?,?,?)", (n, p, ob, ago(days=30)))
+    txs = [(2, "CREDIT", 450, "Atta, daal", ago(days=3)), (3, "PAYMENT", 500, "Cash", ago(days=2)), (4, "CREDIT", 120, "Doodh", ago(days=1)),
+           (5, "CREDIT", 680, "Mahine ka samaan", ago(hours=5)), (6, "PAYMENT", 300, "UPI", ago(hours=3)), (2, "PAYMENT", 200, "Cash", ago(hours=1))]
+    c.executemany("INSERT INTO transactions(customer_id,type,amount,description,created_at) VALUES(?,?,?,?,?)", txs)
+
+
+BAL_SQL = """SELECT c.*, c.opening_balance
+  + COALESCE(SUM(CASE WHEN t.type='CREDIT' THEN t.amount END),0)
+  - COALESCE(SUM(CASE WHEN t.type='PAYMENT' THEN t.amount END),0) AS balance,
+  MAX(t.created_at) AS last_activity
+  FROM customers c LEFT JOIN transactions t ON t.customer_id=c.id {where} GROUP BY c.id ORDER BY c.name"""
+
+
+def customers(c, cid=None):
+    rows = c.execute(BAL_SQL.format(where="WHERE c.id=?" if cid else ""), (cid,) if cid else ()).fetchall()
+    return [dict(r) for r in rows]
+
+
+def tx_rows(c, where="", args=(), limit=100):
+    return [dict(r) for r in c.execute(
+        f"SELECT t.*, c.name AS customer_name FROM transactions t JOIN customers c ON c.id=t.customer_id {where} ORDER BY t.created_at DESC, t.id DESC LIMIT ?",
+        (*args, limit))]
+
+
+init()
+
+
+@app.get("/api/health")
+def health():
+    return {"ok": True}
+
+
+@app.get("/api/dashboard")
+def dashboard():
+    # shortcut: "today" is fixed to IST (+5:30); make it a shop setting if shops outside India are added
+    ist = timezone(timedelta(hours=5, minutes=30))
+    today = datetime.now(ist).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc).isoformat(timespec="seconds")
+    with db() as c:
+        cs = customers(c)
+        s = lambda typ: c.execute("SELECT COALESCE(SUM(amount),0) FROM transactions WHERE type=? AND created_at>=?", (typ, today)).fetchone()[0]
+        return {"today_credit": s("CREDIT"), "today_payments": s("PAYMENT"),
+                "total_outstanding": sum(max(x["balance"], 0) for x in cs), "customer_count": len(cs),
+                "recent": tx_rows(c, limit=8)}
+
+
+class CustomerIn(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    phone: str | None = None
+    opening_balance: float = Field(0, ge=0)
+
+
+@app.get("/api/customers")
+def list_customers(q: str | None = None):
+    with db() as c:
+        cs = customers(c)
+    if q:
+        ids = {m["id"] for m in P.match_customers(q, cs)}
+        cs = [x for x in cs if x["id"] in ids or q.lower() in x["name"].lower()]
+    return cs
+
+
+@app.post("/api/customers", status_code=201)
+def create_customer(body: CustomerIn):
+    with db() as c:
+        cid = c.execute("INSERT INTO customers(name,phone,opening_balance,created_at) VALUES(?,?,?,?)",
+                        (body.name.strip().title(), body.phone, body.opening_balance, now())).lastrowid
+        return customers(c, cid)[0]
+
+
+@app.get("/api/customers/{cid}")
+def get_customer(cid: int):
+    with db() as c:
+        cs = customers(c, cid)
+        if not cs:
+            raise HTTPException(404, "Customer not found")
+        return cs[0] | {"transactions": tx_rows(c, "WHERE t.customer_id=?", (cid,), 500)}
+
+
+class PreviewIn(BaseModel):
+    text: str = Field(max_length=500)
+    customer_id: int | None = None  # set when the user already picked from a list
+
+
+def _fmt(n):
+    return f"{n:,.0f}" if n == int(n) else f"{n:,.2f}"
+
+
+@app.post("/api/transactions/preview")
+def preview(body: PreviewIn):
+    """Parse speech, validate, and return what WOULD be saved. Never writes."""
+    d = P.detect(body.text)
+    with db() as c:
+        cs = customers(c)
+        if body.customer_id:
+            matches = [x for x in cs if x["id"] == body.customer_id]
+        else:
+            matches = P.match_customers(d["name"], cs) if d["name"] else []
+            matches = [next(x for x in cs if x["id"] == m["id"]) | {"score": m["score"]} for m in matches]
+        if d["intent"] == "QUERY_TOTAL":
+            tot = sum(max(x["balance"], 0) for x in cs)
+            return d | {"status": "answer", "say": f"Kul baaki udhaar {_fmt(tot)} rupaye hai, {sum(x['balance'] > 0 for x in cs)} grahakon par."}
+        if d["intent"] == "QUERY_CUSTOMER":
+            if not matches:
+                return d | {"status": "unknown_customer", "say": f"{d['name']} naam ka koi grahak nahi mila."}
+            m = matches[0]
+            return d | {"status": "answer", "customer": m, "say": f"{m['name']} ka baaki udhaar {_fmt(m['balance'])} rupaye hai."}
+        if d["intent"] == "UNKNOWN":
+            return d | {"status": "unclear", "say": "Maaf kijiye, samajh nahi aaya. Jaise boliye: Ramesh ko 250 rupaye udhaar diya."}
+        if not d["name"] and not body.customer_id:
+            return d | {"status": "missing_customer", "say": "Kis grahak ki entry hai? Naam bataiye."}
+        if d["amount"] is None:
+            return d | {"status": "missing_amount", "matches": matches, "say": "Kitne rupaye? Rakam dobara boliye."}
+        if not (0 < d["amount"] <= 1_000_000):
+            return d | {"status": "invalid_amount", "say": "Yeh rakam sahi nahi lagti. Dobara boliye."}
+        if not matches:
+            return d | {"status": "new_customer", "say": f"{d['name'].title()} naya grahak hai. Naya khata banakar entry karoon?"}
+        exact = [m for m in matches if m.get("score", 1) >= 0.95]
+        if len(matches) > 1 and len(exact) != 1:
+            names = ", ".join(m["name"] for m in matches[:4])
+            return d | {"status": "ambiguous", "matches": matches[:4], "say": f"Kaunse grahak? {names}. Naam boliye ya chuniye."}
+        m = exact[0] if exact else matches[0]
+        delta = d["amount"] if d["intent"] == "CREDIT" else -d["amount"]
+        since = (datetime.now(timezone.utc) - timedelta(minutes=DUP_WINDOW_MIN)).isoformat(timespec="seconds")
+        dup = c.execute("SELECT id FROM transactions WHERE customer_id=? AND type=? AND amount=? AND created_at>=?",
+                        (m["id"], d["intent"], d["amount"], since)).fetchone()
+        verb = "ke khate mein {a} rupaye jod doon?" if d["intent"] == "CREDIT" else "se {a} rupaye jama kar loon?"
+        say = f"{m['name']} " + verb.format(a=_fmt(d["amount"]))
+        if dup:
+            say = f"Dhyaan dein, yahi entry abhi kuch der pehle bhi hui thi. {say}"
+        return d | {"status": "confirm", "customer": m, "new_balance": m["balance"] + delta, "duplicate": bool(dup), "say": say}
+
+
+class TxIn(BaseModel):
+    customer_id: int | None = None
+    new_customer_name: str | None = Field(None, max_length=80)
+    type: str = Field(pattern="^(CREDIT|PAYMENT)$")
+    amount: float = Field(gt=0, le=1_000_000)
+    description: str | None = Field(None, max_length=200)
+    request_id: str = Field(default_factory=lambda: uuid.uuid4().hex, max_length=64)
+
+
+@app.post("/api/transactions", status_code=201)
+def save(body: TxIn):
+    with db() as c:  # customer create + tx insert are one atomic transaction
+        prior = c.execute("SELECT customer_id FROM transactions WHERE request_id=?", (body.request_id,)).fetchone()
+        if prior:  # same submit twice (double tap / retry): return the original, don't double-count
+            cust = customers(c, prior[0])[0]
+            return {"customer": cust, "duplicate_submit": True, "say": f"Yeh entry pehle hi ho chuki hai. {cust['name']} ka total udhaar {_fmt(cust['balance'])} rupaye hai."}
+        cid = body.customer_id
+        if cid is None:
+            if not (body.new_customer_name or "").strip():
+                raise HTTPException(422, "customer_id or new_customer_name required")
+            cid = c.execute("INSERT INTO customers(name,opening_balance,created_at) VALUES(?,0,?)",
+                            (body.new_customer_name.strip().title(), now())).lastrowid
+        elif not customers(c, cid):
+            raise HTTPException(404, "Customer not found")
+        c.execute("INSERT INTO transactions(customer_id,type,amount,description,created_at,request_id) VALUES(?,?,?,?,?,?)",
+                  (cid, body.type, body.amount, body.description, now(), body.request_id))
+        cust = customers(c, cid)[0]
+        return {"customer": cust, "say": f"Ho gaya! {cust['name']} ka total udhaar ab {_fmt(cust['balance'])} rupaye hai."}
+
+
+@app.get("/api/transactions")
+def history(customer_id: int | None = None, limit: int = 100):
+    with db() as c:
+        return tx_rows(c, "WHERE t.customer_id=?" if customer_id else "", (customer_id,) if customer_id else (), min(limit, 500))
+
+
+class YesNoIn(BaseModel):
+    text: str = Field(max_length=200)
+
+
+@app.post("/api/yesno")
+def yesno(body: YesNoIn):
+    return {"answer": P.yes_no(body.text)}
