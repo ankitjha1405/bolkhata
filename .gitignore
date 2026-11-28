@@ -6,3 +6,5 @@ __pycache__
 *.db
 .pytest_cache
 .DS_Store
+.vercel
+.env*

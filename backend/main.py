@@ -5,13 +5,46 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 import parser as P
 
-DB = os.getenv("DATABASE_PATH", "bolkhata.db")
+# shortcut: on Vercel with no Postgres, SQLite in /tmp resets on cold start; set DATABASE_URL (Neon) for real persistence
+DB = os.getenv("DATABASE_PATH", "/tmp/bolkhata.db" if os.getenv("VERCEL") else "bolkhata.db")
 DUP_WINDOW_MIN = int(os.getenv("DUPLICATE_WINDOW_MINUTES", "5"))
 app = FastAPI(title="BolKhata API")
 
 
+PG_URL = os.getenv("DATABASE_URL") or os.getenv("POSTGRES_URL")  # set on Vercel (Neon); Docker uses SQLite
+
+
+class _Row(dict):
+    """dict row that also allows row[0], like sqlite3.Row."""
+    def __getitem__(self, k):
+        return list(self.values())[k] if isinstance(k, int) else super().__getitem__(k)
+
+
+class _Pg:
+    """Tiny sqlite3-style facade over psycopg so the queries below run on both."""
+    def __init__(self, con):
+        self.con = con
+
+    def execute(self, sql, args=()):
+        return self.con.execute(sql.replace("?", "%s"), args)
+
+    def executemany(self, sql, rows):
+        with self.con.cursor() as cur:
+            cur.executemany(sql.replace("?", "%s"), rows)
+
+    def executescript(self, sql):
+        sql = sql.replace("INTEGER PRIMARY KEY", "SERIAL PRIMARY KEY").replace("REAL", "DOUBLE PRECISION")
+        for stmt in filter(str.strip, sql.split(";")):
+            self.con.execute(stmt)
+
+
 @contextmanager
 def db():
+    if PG_URL:
+        import psycopg
+        with psycopg.connect(PG_URL, row_factory=lambda cur: (lambda vals: _Row(zip([d.name for d in cur.description], vals)))) as con:
+            yield _Pg(con)  # psycopg commits on success, rolls back on error
+        return
     con = sqlite3.connect(DB)
     con.row_factory = sqlite3.Row
     con.execute("PRAGMA foreign_keys=ON")
@@ -109,8 +142,8 @@ def list_customers(q: str | None = None):
 @app.post("/api/customers", status_code=201)
 def create_customer(body: CustomerIn):
     with db() as c:
-        cid = c.execute("INSERT INTO customers(name,phone,opening_balance,created_at) VALUES(?,?,?,?)",
-                        (body.name.strip().title(), body.phone, body.opening_balance, now())).lastrowid
+        cid = c.execute("INSERT INTO customers(name,phone,opening_balance,created_at) VALUES(?,?,?,?) RETURNING id",
+                        (body.name.strip().title(), body.phone, body.opening_balance, now())).fetchone()[0]
         return customers(c, cid)[0]
 
 
@@ -197,8 +230,8 @@ def save(body: TxIn):
         if cid is None:
             if not (body.new_customer_name or "").strip():
                 raise HTTPException(422, "customer_id or new_customer_name required")
-            cid = c.execute("INSERT INTO customers(name,opening_balance,created_at) VALUES(?,0,?)",
-                            (body.new_customer_name.strip().title(), now())).lastrowid
+            cid = c.execute("INSERT INTO customers(name,opening_balance,created_at) VALUES(?,0,?) RETURNING id",
+                            (body.new_customer_name.strip().title(), now())).fetchone()[0]
         elif not customers(c, cid):
             raise HTTPException(404, "Customer not found")
         c.execute("INSERT INTO transactions(customer_id,type,amount,description,created_at,request_id) VALUES(?,?,?,?,?,?)",
