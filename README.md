@@ -14,6 +14,8 @@ Flow: tap mic → "Namaste! Aaj kya entry karni hai?" → *"Ramesh ko 250 rupaye
 
 <sub>Map updated 2026-11-28 from the code. Source: docs/floorplan.json</sub>
 
+**Live:** https://bolkhata.ankitjha1405.tech (open in Chrome, allow the microphone)
+
 ## Run
 
 ```bash
