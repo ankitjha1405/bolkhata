@@ -39,6 +39,7 @@ const I = {
   transactions: 'M4 6h16M4 12h16M4 18h10',
   notes: 'M9 11l3 3 8-8M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9',
   settings: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm7.4-3a7.4 7.4 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14.5 3h-4l-.4 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6a7.4 7.4 0 0 0 0 2.4l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2l.4 2.6h4l.4-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2Z',
+  moon: 'M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z',
   up: 'M12 19V5m-6 6 6-6 6 6', down: 'M12 5v14m6-6-6 6-6-6', wallet: 'M3 7h15a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V7Zm0 0 2-3h11M16 14h.01', users: 'M16 19v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1M9 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z',
 }
 const Icon = ({ d, className = 'size-5' }: { d: string; className?: string }) => (
@@ -61,14 +62,14 @@ export default function App() {
   const go = (p: Page) => { setPage(p); setOpenCustomer(null) }
   return (
     <div className="min-h-screen md:flex">
-      <aside className="hidden md:flex sticky top-0 h-screen w-64 shrink-0 flex-col gap-1 bg-brand-dark p-5 text-white/80">
+      <aside className="hidden md:flex sticky top-0 h-screen w-64 shrink-0 flex-col gap-1 border-r border-blue-100 bg-white p-5 text-slate-500">
         <Logo />
         {nav.map(([p, l]) => (
-          <button key={p} onClick={() => go(p)} className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[15px] font-medium transition ${page === p ? 'bg-white/15 text-white' : 'hover:bg-white/10 hover:text-white'}`}>
+          <button key={p} onClick={() => go(p)} className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[15px] font-medium transition ${page === p ? 'bg-brand-soft text-brand' : 'hover:bg-brand-soft/60 hover:text-brand'}`}>
             <Icon d={I[p]} />{l}
           </button>
         ))}
-        <div className="mt-auto rounded-xl bg-white/10 p-3 text-xs leading-relaxed text-white/70">🔒 Har entry aapki "haan" ke baad hi save hoti hai.</div>
+        <div className="mt-auto rounded-2xl bg-brand-soft p-3 text-xs leading-relaxed text-slate-600">🔒 Har entry aapki "haan" ke baad hi save hoti hai.</div>
       </aside>
       <main className="min-w-0 flex-1 px-4 pb-28 pt-4 md:px-8 md:pb-10 md:pt-8 max-w-6xl">
         <header className="mb-6 flex items-end justify-between gap-4">
@@ -87,7 +88,7 @@ export default function App() {
         {page === 'notes' && <Notes tick={tick} onChange={refresh} />}
         {page === 'settings' && <Settings lang={lang} setLang={setLang} />}
       </main>
-      <nav className="md:hidden fixed bottom-0 inset-x-0 grid grid-cols-5 border-t border-black/10 bg-white">
+      <nav className="md:hidden fixed bottom-0 inset-x-0 grid grid-cols-5 border-t border-blue-100 bg-white">
         {nav.map(([p, l]) => (
           <button key={p} onClick={() => go(p)} className={`flex flex-col items-center gap-0.5 py-2 text-xs font-medium ${page === p ? 'text-brand' : 'text-slate-400'}`}><Icon d={I[p]} />{l}</button>
         ))}
@@ -98,8 +99,8 @@ export default function App() {
 
 const Logo = () => (
   <div className="mb-6 flex items-center gap-2.5 px-1 text-2xl font-bold tracking-tight">
-    <span className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-[#2f6bff] to-brand text-white shadow-md"><Icon d="M12 15a3 3 0 0 0 3-3V5a3 3 0 1 0-6 0v7a3 3 0 0 0 3 3Zm6-3a6 6 0 0 1-12 0m6 6v3" /></span>
-    <span>Bol<span className="text-sky-400 md:text-sky-300">Khata</span></span>
+    <span className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-[#8cc0ff] to-brand text-white shadow-md"><Icon d="M12 15a3 3 0 0 0 3-3V5a3 3 0 1 0-6 0v7a3 3 0 0 0 3 3Zm6-3a6 6 0 0 1-12 0m6 6v3" /></span>
+    <span>Bol<span className="text-brand">Khata</span></span>
   </div>
 )
 
@@ -107,7 +108,7 @@ function Stat({ label, value, tone, icon }: { label: string; value: string; tone
   return (
     <div className="card p-4 md:p-5">
       <div className="flex items-center gap-2 text-sm text-slate-500">
-        {icon && <span className={`grid size-8 place-items-center rounded-lg ${tone === 'due' ? 'bg-orange-50 text-due' : tone === 'got' ? 'bg-green-50 text-got' : 'bg-brand-soft text-brand'}`}><Icon d={icon} className="size-4" /></span>}
+        {icon && <span className={`grid size-8 place-items-center rounded-lg ${tone === 'due' ? 'bg-orange-50 text-due' : tone === 'got' ? 'bg-emerald-50 text-got' : 'bg-brand-soft text-brand'}`}><Icon d={icon} className="size-4" /></span>}
         {label}
       </div>
       <div className={`mt-1 text-2xl font-bold md:text-3xl ${tone === 'due' ? 'text-due' : tone === 'got' ? 'text-got' : ''}`}>{value}</div>
@@ -129,24 +130,45 @@ function TxRow({ t, showName = true }: { t: Tx; showName?: boolean }) {
 }
 
 function Overview({ dash, lang, onSaved, openCustomer }: { dash: Dashboard | null; lang: Lang; onSaved: () => void; openCustomer: (id: number) => void }) {
+  const [shopOpen, setShopOpen] = useState<boolean | null>(null)
+  useEffect(() => { api.shop().then((r) => setShopOpen(r.open)).catch(() => {}) }, [])
+  const [opening, setOpening] = useState(false)
+  const closed = shopOpen === false
+  const openShop = async () => {
+    setOpening(true)
+    try { const r = await api.shopAction('open'); setShopOpen(r.open); onSaved(); void speak(r.say, lang) } catch { /* stays closed; tap again */ }
+    setOpening(false)
+  }
   return (
-    <div className="space-y-6">
+    <div className="relative">
+    {/* Night overlay: only "Open Dukaan" works while the shop is closed; fades to day on open */}
+    <div aria-hidden={!closed} className={`night absolute -inset-3 z-10 flex items-start justify-center rounded-[2rem] pt-24 transition-opacity duration-1000 md:pt-40 ${closed ? 'opacity-100' : 'pointer-events-none opacity-0'}`}>
+      <div className="flex flex-col items-center gap-4 px-6 text-center text-white">
+        <span className="grid size-20 place-items-center rounded-full bg-white/15 shadow-[0_0_60px_10px_rgb(255_240_200/.25)]"><Icon d={I.moon} className="size-10 fill-amber-100 text-amber-100" /></span>
+        <div><h2 className="text-2xl font-bold">Dukaan band hai</h2><p className="mt-1 text-white/75">Raat ho gayi. Subah dukaan kholiye, phir entry shuru.</p></div>
+        <button disabled={opening || !closed} onClick={openShop} className="rounded-2xl bg-white px-7 py-3.5 text-lg font-semibold text-brand shadow-xl transition hover:scale-[1.03] disabled:opacity-60">
+          {opening ? 'Khol rahi hoon…' : '☀️ Dukaan kholein'}
+        </button>
+      </div>
+    </div>
+    <div inert={closed} className={`space-y-6 transition duration-1000 ${closed ? 'opacity-40 saturate-50 blur-[1px]' : ''}`}>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat icon={I.up} label="Aaj ka udhaar" value={dash ? rs(dash.today_credit) : '…'} tone="due" />
         <Stat icon={I.down} label="Aaj mila" value={dash ? rs(dash.today_payments) : '…'} tone="got" />
         <Stat icon={I.wallet} label="Kul baaki udhaar" value={dash ? rs(dash.total_outstanding) : '…'} tone="due" />
         <Stat icon={I.users} label="Grahak" value={dash ? String(dash.customer_count) : '…'} />
       </div>
-      <Assistant lang={lang} onSaved={onSaved} openCustomer={openCustomer} />
+      <Assistant lang={lang} onSaved={onSaved} openCustomer={openCustomer} shopOpen={shopOpen} setShopOpen={setShopOpen} />
       <section className="card p-4 md:p-6">
         <h2 className="text-lg font-semibold">Recent activity</h2>
         <ul className="divide-y divide-black/5">{dash?.recent.map((t) => <TxRow key={t.id} t={t} />)}</ul>
       </section>
     </div>
+    </div>
   )
 }
 
-function Assistant({ lang, onSaved, openCustomer }: { lang: Lang; onSaved: () => void; openCustomer: (id: number) => void }) {
+function Assistant({ lang, onSaved, openCustomer, shopOpen, setShopOpen }: { lang: Lang; onSaved: () => void; openCustomer: (id: number) => void; shopOpen: boolean | null; setShopOpen: (o: boolean) => void }) {
   const [phase, setPhase] = useState<Phase>('idle')
   const [bot, setBot] = useState('Mic dabaiye aur boliye — jaise "Ramesh ko 250 rupaye udhaar diya".')
   const [heard, setHeard] = useState('')
@@ -165,8 +187,6 @@ function Assistant({ lang, onSaved, openCustomer }: { lang: Lang; onSaved: () =>
   const session = useRef(0)
 
   const lastCustomer = useRef<number | undefined>(undefined) // for "uske / usko"
-  const [shopOpen, setShopOpen] = useState<boolean | null>(null)
-  useEffect(() => { api.shop().then((r) => setShopOpen(r.open)).catch(() => {}) }, [])
   const barged = useRef('') // what the user said while BolKhata was talking; becomes the next answer
   const say = async (text: string) => {
     setBot(text); setPhase('speaking')
@@ -317,7 +337,7 @@ function Assistant({ lang, onSaved, openCustomer }: { lang: Lang; onSaved: () =>
   }, [handsFree, micOk, phase, lang]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <section className="hero relative overflow-hidden rounded-3xl p-5 text-white shadow-xl shadow-blue-900/20 md:p-8">
+    <section className="hero relative overflow-hidden rounded-3xl p-5 text-white shadow-xl shadow-blue-400/30 md:p-8">
       {shopOpen !== null && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white/10 px-4 py-2">
           <span className="font-medium">{shopOpen ? '🟢 Dukaan khuli hai' : '🔴 Dukaan band hai'}{VP.loadProfile() ? ' · 🔒 Voice lock on' : ''}</span>
