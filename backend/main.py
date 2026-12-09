@@ -67,6 +67,8 @@ def init():
         CREATE TABLE IF NOT EXISTS transactions(id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id),
           type TEXT NOT NULL CHECK(type IN ('CREDIT','PAYMENT')), amount REAL NOT NULL CHECK(amount > 0),
           description TEXT, created_at TEXT NOT NULL, request_id TEXT UNIQUE);
+        CREATE TABLE IF NOT EXISTS shop_days(id INTEGER PRIMARY KEY, opened_at TEXT NOT NULL, closed_at TEXT,
+          open_outstanding REAL NOT NULL, close_outstanding REAL);
         CREATE TABLE IF NOT EXISTS aliases(heard TEXT PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id));
         """)
         if c.execute("SELECT COUNT(*) FROM customers").fetchone()[0] == 0:
@@ -161,6 +163,7 @@ class PreviewIn(BaseModel):
     text: str = Field(max_length=500)
     customer_id: int | None = None  # set when the user already picked from a list
     alternatives: list[str] = Field(default_factory=list, max_length=5)  # other speech-to-text guesses, best first
+    last_customer_id: int | None = None  # who we were just talking about, for "uske / usko"
 
 
 def _fmt(n):
@@ -227,10 +230,15 @@ def preview(body: PreviewIn):
         d = P.detect(text) | {"heard": text}
         if not body.customer_id and (multi := _multi(c, text, cs, d)):
             return multi
+        if not body.customer_id and not d["name"] and d["pronoun"] and body.last_customer_id:
+            body.customer_id = body.last_customer_id  # "uske account mein" = the customer we just discussed
         if body.customer_id:
             matches = [x for x in cs if x["id"] == body.customer_id]
+            d["name"] = d["name"] or (matches[0]["name"] if matches else None)
         else:
             matches = _match(c, d["name"], cs)
+        if d["intent"] in ("OPEN_SHOP", "CLOSE_SHOP"):
+            return d | {"status": "shop", "action": "open" if d["intent"] == "OPEN_SHOP" else "close", "say": ""}
         if d["intent"] == "QUERY_TODAY":
             return d | {"status": "answer", "say": _today(c, cs)}
         if d["intent"] in ("REMIND", "QUERY_ITEMS"):
@@ -254,12 +262,20 @@ def preview(body: PreviewIn):
                 return d | {"status": "unknown_customer", "say": f"{d['name']} naam ka koi grahak nahi mila."}
             m = matches[0]
             return d | {"status": "answer", "customer": m, "say": f"{m['name']} ka baaki udhaar {_fmt(m['balance'])} rupaye hai."}
+        who = matches[0]["name"] if matches else (d["name"] or "").title()
         if d["intent"] == "UNKNOWN":
-            return d | {"status": "unclear", "say": "Maaf kijiye, samajh nahi aaya. Jaise boliye: Ramesh ko 250 rupaye udhaar diya."}
+            if d["amount"] is not None or matches:  # we got part of it: ask only for what is missing
+                what = f"{who} ke {_fmt(d['amount'])} rupaye" if d["name"] and d["amount"] is not None else (who if d["name"] else f"{_fmt(d['amount'])} rupaye")
+                return d | {"status": "missing_intent", "say": f"{what}: udhaar likhna hai ya payment mila hai?"}
+            return d | {"status": "unclear", "say": "Hmm, samjha nahi. Udhaar likhna hai, payment lena hai, ya hisaab dekhna hai?"}
         if not d["name"] and not body.customer_id:
-            return d | {"status": "missing_customer", "say": "Kis grahak ki entry hai? Naam bataiye."}
+            ask = "Kiske account mein?" if d["intent"] == "CREDIT" else "Kisne diye?"
+            if d["pronoun"]:
+                ask = "Kiske account mein? Naam bataiye." if d["intent"] == "CREDIT" else "Kisne diye? Naam bataiye."
+            return d | {"status": "missing_customer", "say": ask}
         if d["amount"] is None:
-            return d | {"status": "missing_amount", "matches": matches, "say": "Kitne rupaye? Rakam dobara boliye."}
+            ask = f"{who} ko kitne ka udhaar?" if d["intent"] == "CREDIT" else f"{who} ne kitne diye?"
+            return d | {"status": "missing_amount", "matches": matches, "say": ask}
         if not (0 < d["amount"] <= 1_000_000):
             return d | {"status": "invalid_amount", "say": "Yeh rakam sahi nahi lagti. Dobara boliye."}
         if not matches:
@@ -373,3 +389,58 @@ def remind(cid: int):
         if not cust:
             raise HTTPException(404, "Customer not found")
         return {"link": _wa(cust[0], _remind_text(cust[0]))}
+
+
+def _outstanding(cs):
+    return sum(max(x["balance"], 0) for x in cs)
+
+
+def _top_dues(cs, n=3):
+    top = sorted((x for x in cs if x["balance"] > 0), key=lambda x: -x["balance"])[:n]
+    return ", ".join(f"{x['name']} {_fmt(x['balance'])}" for x in top)
+
+
+@app.get("/api/shop")
+def shop_state():
+    with db() as c:
+        r = c.execute("SELECT * FROM shop_days ORDER BY id DESC LIMIT 1").fetchone()
+        return {"day": dict(r) if r else None, "open": bool(r and not r["closed_at"])}
+
+
+@app.post("/api/shop/open")
+def shop_open():
+    with db() as c:
+        last = c.execute("SELECT * FROM shop_days ORDER BY id DESC LIMIT 1").fetchone()
+        cs = customers(c)
+        out = _outstanding(cs)
+        if last and not last["closed_at"]:
+            return {"open": True, "say": f"Dukaan pehle se khuli hai. Kul baaki udhaar {_fmt(out)} rupaye hai."}
+        c.execute("INSERT INTO shop_days(opened_at, open_outstanding) VALUES(?,?)", (now(), out))
+        say = f"Dukaan khul gayi. Kul baaki udhaar {_fmt(out)} rupaye hai, {sum(x['balance'] > 0 for x in cs)} grahakon par."
+        if last and last["close_outstanding"] is not None and last["close_outstanding"] != out:
+            say += f" Kal band karte waqt {_fmt(last['close_outstanding'])} tha."
+        if (top := _top_dues(cs)):
+            say += f" Aaj inse vasooli kar sakte hain: {top}."
+        return {"open": True, "outstanding": out, "top": top, "say": say}
+
+
+@app.post("/api/shop/close")
+def shop_close():
+    with db() as c:
+        day = c.execute("SELECT * FROM shop_days WHERE closed_at IS NULL ORDER BY id DESC LIMIT 1").fetchone()
+        cs = customers(c)
+        out = _outstanding(cs)
+        if not day:
+            return {"open": False, "say": f"Dukaan aaj khuli hi nahi thi. Kul baaki udhaar {_fmt(out)} rupaye hai."}
+        s = lambda typ: c.execute("SELECT COALESCE(SUM(amount),0), COUNT(*) FROM transactions WHERE type=? AND created_at>=?",
+                                  (typ, day["opened_at"])).fetchone()
+        (cr, ncr), (pa, npa) = s("CREDIT"), s("PAYMENT")
+        c.execute("UPDATE shop_days SET closed_at=?, close_outstanding=? WHERE id=?", (now(), out, day["id"]))
+        diff = out - day["open_outstanding"]
+        trend = f"{_fmt(abs(diff))} rupaye badh gaya" if diff > 0 else f"{_fmt(abs(diff))} rupaye kam hua" if diff < 0 else "utna hi raha"
+        say = (f"Dukaan band. Aaj {ncr} udhaar entry, {_fmt(cr)} rupaye; {npa} payment, {_fmt(pa)} rupaye aaye. "
+               f"Subah baaki {_fmt(day['open_outstanding'])} tha, ab {_fmt(out)} hai, yaani {trend}.")
+        if (top := _top_dues(cs)):
+            say += f" Sabse zyada baaki: {top}."
+        return {"open": False, "credit": cr, "payments": pa, "open_outstanding": day["open_outstanding"],
+                "close_outstanding": out, "top": top, "say": say}

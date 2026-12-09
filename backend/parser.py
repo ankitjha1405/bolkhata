@@ -64,15 +64,18 @@ _LONE_MULT = {"sau", "hazar", "hajar", "hundred", "thousand", "lakh"}  # may sta
 PAYMENT_WORDS = _words(["wapas", "vapas", "jama", "chukaya", "chukaye", "chuka", "chukta", "lautaya", "lautaye", "lauta", "bhugtan",
                         "payment", "paid", "pay", "mila", "mile", "mil gaya", "mil gaye", "received", "repay",
                         "aaya", "aaye", "aa gaya", "aa gaye", "bheja", "bheje", "bhej diya", "gpay", "phonepe", "paytm", "upi", "online"])
-CREDIT_WORDS = _words(["udhaar", "udaar", "credit", "khata", "khaate", "khate", "likh", "likho", "likha", "naam", "daal", "baaki",
+CREDIT_WORDS = _words(["add", "add karo", "jod", "jodo", "jod do", "chadha", "chadhao", "udhaar", "udaar", "credit", "khata", "khaate", "khate", "likh", "likho", "likha", "naam", "daal", "baaki",
                        "samaan", "maal", "liya", "le gaya", "le gaye", "le gayi"])
 QUERY_WORDS = _words(["kitna", "kitne", "balance", "baaki hai", "bataao", "hisaab", "total", "kul", "how much"])
 YES = _words(["haan", "han", "ha", "ji", "yes", "theek", "sahi", "kar do", "jod do", "okay", "ok", "bilkul", "confirm"])
 NO = _words(["nahi", "nahin", "nai", "na", "no", "cancel", "mat", "galat", "ruko", "radd"])
 _STOP = set(_words(["ko", "ne", "se", "ka", "ki", "ke", "pe", "par", "ji", "bhai", "rupaye", "rupay", "rupee", "rupees", "rs", "ru",
-                    "aaj", "maine", "mujhe", "mera", "meri", "naam", "sabka", "sab", "aur", "abhi", "kal"]))
+                    "aaj", "maine", "mujhe", "mera", "meri", "naam", "sabka", "sab", "aur", "abhi", "kal",
+                    "account", "khaate", "me", "mein", "main", "mai", "karo", "kar", "do", "dijiye", "please", "plz", "wala", "wale", "dukan", "dukaan", "shop"]))
+PRONOUNS = set(_words(["uske", "usko", "uska", "uski", "unke", "unko", "unka", "iske", "isko", "iska", "wahi", "usi", "unhi", "same"]))
 _HONORIFIC = set(_words(["ji", "jee", "bhai", "bhaiya", "didi", "aunty", "uncle", "sahab", "seth"]))
 _PARTICLES = ("ko", "ne", "se", "ka", "ki", "ke", "pe", "par")
+_STOP |= PRONOUNS
 _KEYWORDS = {w for ws in (PAYMENT_WORDS, CREDIT_WORDS, QUERY_WORDS) for p in ws for w in p.split()}
 
 
@@ -167,6 +170,8 @@ def parse_name(t: str):
     return next((w for w in words if _is_name(w)), None)
 
 
+OPEN_WORDS = _words(["dukaan khol", "dukaan kholo", "dukaan khul", "shop open", "open shop", "open the shop", "din shuru", "dukan chalu"])
+CLOSE_WORDS = _words(["dukaan band", "shop band", "shop close", "close shop", "close the shop", "din khatam", "aaj ke liye band"])
 REMIND_WORDS = _words(["yaad dila", "yaad dilao", "yaad dilana", "remind", "reminder", "tagada", "message bhejo", "whatsapp"])
 TODAY_WORDS = _words(["aaj ka hisaab", "aaj ka total", "aaj ka summary", "din ka hisaab", "aaj kitna", "summary", "aaj ki report"])
 ITEMS_WORDS = _words(["kya kya", "kya liya", "kya kharida", "kya samaan", "kya saman"])
@@ -177,7 +182,11 @@ _FILLER = set(_words(["diya", "diye", "di", "de", "do", "dena", "kiya", "kiye", 
 
 def _core(t: str) -> dict:
     amount, name = parse_amount(t), parse_name(t)
-    if _has(t, REMIND_WORDS):
+    if _has(t, OPEN_WORDS):
+        intent = "OPEN_SHOP"
+    elif _has(t, CLOSE_WORDS):
+        intent = "CLOSE_SHOP"
+    elif _has(t, REMIND_WORDS):
         intent = "REMIND"
     elif _has(t, TODAY_WORDS):
         intent = "QUERY_TODAY"
@@ -222,7 +231,7 @@ def detect(text: str) -> dict:
     else:
         t_items = t
     it = items(t_items, d["name"]) if d["intent"] in ("CREDIT", "PAYMENT") else None
-    return d | {"items": it, "normalized": t}
+    return d | {"items": it, "normalized": t, "pronoun": any(w in PRONOUNS for w in t.split())}
 
 
 def split_entries(text: str) -> list[str]:

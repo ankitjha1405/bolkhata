@@ -45,3 +45,25 @@ def test_learned_alias():
     assert c.post("/api/aliases", json={"heard": "remix", "customer_id": 1}).status_code == 201
     r = pv("Remix ko 100 udhaar")
     assert r["status"] == "confirm" and r["customer"]["name"] == "Ramesh Kumar", r
+
+
+def test_relevant_questions():
+    r = pv("850 add karo uske account me")
+    assert r["status"] == "missing_customer" and r["say"].startswith("Kiske account"), r
+    r = pv("850 add karo uske account me", last_customer_id=3)
+    assert r["status"] == "confirm" and r["customer"]["name"] == "Sunita Devi", r
+    assert pv("Mohan ko udhaar")["say"] == "Mohan Lal ko kitne ka udhaar?"
+    assert "udhaar likhna hai ya payment" in pv("Sunita 400")["say"]
+    assert pv("Sunita 400 udhaar")["status"] == "confirm"  # frontend appends the answer
+    assert pv("namaste")["say"].startswith("Hmm")
+
+
+def test_shop_open_close():
+    assert pv("dukaan kholo")["action"] == "open" and pv("dukaan band karo")["action"] == "close"
+    o = c.post("/api/shop/open").json()
+    assert o["open"] and "khul gayi" in o["say"]
+    assert "pehle se khuli" in c.post("/api/shop/open").json()["say"]
+    c.post("/api/transactions", json={"customer_id": 4, "type": "CREDIT", "amount": 100})
+    cl = c.post("/api/shop/close").json()
+    assert cl["credit"] >= 100 and cl["say"].startswith("Dukaan band") and "Subah baaki" in cl["say"], cl
+    assert c.get("/api/shop").json()["open"] is False

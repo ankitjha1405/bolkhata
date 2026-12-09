@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, rs, when, type Customer, type Dashboard, type Preview, type Tx } from './api'
 import { LANGS, canListen, lastAlternatives, listen, speak, wake, type Lang, type Listener } from './voice'
+import * as VP from './voiceprint'
 
 type Page = 'overview' | 'customers' | 'transactions' | 'settings'
 type Phase = 'idle' | 'speaking' | 'listening' | 'waiting' | 'thinking'
@@ -12,6 +13,8 @@ const SAMPLES = [
   'Mohan ne 2 kilo cheeni aur ek Parle-G liya, 140',
   'Sunita ko yaad dilao',
   'aaj ka hisaab batao',
+  '850 add karo uske account me',
+  'dukaan band karo',
   'सुनीता को पांच सौ रुपये उधार दिए',
   'Mohan ka balance kitna hai',
   'Kamla ko 90 rupaye udhaar',
@@ -19,6 +22,9 @@ const SAMPLES = [
 ]
 let greeted = false // full greeting once per page load; after that just a short "Hmm?"
 const NUDGE = 'Kya aap kuch entry karna chahte hain? Bataiye.'
+const NOT_OWNER = 'Yeh awaaz maalik ki nahi lagti. Sirf maalik entry kar sakte hain.'
+/** Voice lock: entry sentences (3+ words) must be measurable as the owner; short replies like "haan" just must not mismatch. */
+const ownerSaid = (t: string) => VP.isOwner(t.trim().split(/\s+/).length >= 3)
 const store = { get: (k: string) => { try { return localStorage.getItem(k) } catch { return null } }, set: (k: string, v: string) => { try { localStorage.setItem(k, v) } catch { /* private mode */ } } }
 
 const I = {
@@ -149,6 +155,9 @@ function Assistant({ lang, onSaved, openCustomer }: { lang: Lang; onSaved: () =>
   const listener = useRef<Listener | null>(null)
   const session = useRef(0)
 
+  const lastCustomer = useRef<number | undefined>(undefined) // for "uske / usko"
+  const [shopOpen, setShopOpen] = useState<boolean | null>(null)
+  useEffect(() => { api.shop().then((r) => setShopOpen(r.open)).catch(() => {}) }, [])
   const barged = useRef('') // what the user said while BolKhata was talking; becomes the next answer
   const say = async (text: string) => {
     setBot(text); setPhase('speaking')
@@ -159,7 +168,11 @@ function Assistant({ lang, onSaved, openCustomer }: { lang: Lang; onSaved: () =>
   const hear = useCallback((silenceMs = 0, onSilence?: () => void) => {
     setPhase('listening'); setHeard('')
     listen(lang, setHeard, (l) => (listener.current = l), silenceMs)
-      .then((t) => (t ? answer.current?.(t) : onSilence ? onSilence() : setPhase('waiting')))
+      .then(async (t) => {
+        if (!t) return onSilence ? onSilence() : setPhase('waiting')
+        if (!ownerSaid(t)) { await speak(NOT_OWNER, lang); setBot(NOT_OWNER); return hear(silenceMs, onSilence) }
+        answer.current?.(t)
+      })
       .catch((e) => { if (e.message === 'not-allowed') setMicOk(false); setPhase('waiting') })
   }, [lang])
 
@@ -167,7 +180,11 @@ function Assistant({ lang, onSaved, openCustomer }: { lang: Lang; onSaved: () =>
    *  silenceMs: if nobody talks in time, run onSilence (e.g. a nudge) instead of just waiting. */
   const ask = (useMic = micOk, silenceMs = 0, onSilence?: () => void) => new Promise<string>((resolve) => {
     answer.current = (s) => { answer.current = null; listener.current?.stop(); setHeard(s); setPhase('thinking'); resolve(s) }
-    if (barged.current) { const b = barged.current; barged.current = ''; return answer.current(b) } // user already answered over us
+    if (barged.current) { // user already answered over us
+      const b = barged.current; barged.current = ''
+      if (ownerSaid(b)) return answer.current(b)
+      setBot(NOT_OWNER); void speak(NOT_OWNER, lang).then(() => (useMic ? hear(silenceMs, onSilence) : setPhase('waiting'))); return
+    }
     if (useMic) hear(silenceMs, onSilence); else setPhase('waiting')
   })
 
@@ -185,7 +202,7 @@ function Assistant({ lang, onSaved, openCustomer }: { lang: Lang; onSaved: () =>
   const handle = async (text: string, id: number, customerId?: number): Promise<void> => {
     setHeard(text); setPhase('thinking'); setSaved(null); setLink(null)
     let p: Preview
-    try { p = await api.preview(text, customerId, lastAlternatives[0] === text ? lastAlternatives : []) } catch (e) {
+    try { p = await api.preview(text, customerId, lastAlternatives[0] === text ? lastAlternatives : [], lastCustomer.current) } catch (e) {
       if (!navigator.onLine || e instanceof TypeError) { // network down: keep the sentence, process when back online
         setQueue((q) => [...q, text]); await say('Internet nahi hai. Entry yaad rakh li, net aate hi karenge.'); setPhase('idle'); return
       }
@@ -193,8 +210,9 @@ function Assistant({ lang, onSaved, openCustomer }: { lang: Lang; onSaved: () =>
     }
     if (session.current !== id) return
     text = p.heard; setHeard(text)
+    if (p.customer) lastCustomer.current = p.customer.id
     setPreview(p)
-    await say(p.say)
+    if (p.say) await say(p.say)
     if (session.current !== id) return
     const requestId = crypto.randomUUID()
     switch (p.status) {
@@ -230,6 +248,15 @@ function Assistant({ lang, onSaved, openCustomer }: { lang: Lang; onSaved: () =>
         } catch (e) { await say(`Kuch entry save nahi hui: ${(e as Error).message}`) }
         break
       }
+      case 'missing_intent': { const a = await ask(); if (session.current === id) return handle(`${text} ${a}`, id, customerId); return }
+      case 'shop': {
+        try {
+          const r = await api.shopAction(p.action!)
+          setShopOpen(r.open); onSaved()
+          await say(r.say)
+        } catch (e) { await say(`Error: ${(e as Error).message}`) }
+        break
+      }
       case 'remind': setLink({ href: p.link!, label: `💬 ${p.customer!.name} ko WhatsApp reminder bhejein` }); break
       case 'ambiguous': {
         const a = await ask()
@@ -245,7 +272,7 @@ function Assistant({ lang, onSaved, openCustomer }: { lang: Lang; onSaved: () =>
       default: if (p.customer && p.status === 'answer') setSaved(p.customer)
     }
     if (session.current !== id) return
-    if (barged.current) { const b = barged.current; barged.current = ''; return handle(b, id) }
+    if (barged.current) { const b = barged.current; barged.current = ''; if (ownerSaid(b)) return handle(b, id) }
     setPhase('idle')
   }
 
@@ -272,12 +299,21 @@ function Assistant({ lang, onSaved, openCustomer }: { lang: Lang; onSaved: () =>
   // Hands-free: while idle, say "Bol Khata" (optionally followed by the entry) to start
   useEffect(() => {
     if (!handsFree || !micOk || phase !== 'idle') return
-    const w = wake(lang, (rest) => start(rest || undefined))
+    const w = wake(lang, (rest) => start(VP.loadProfile() ? undefined : rest || undefined)) // voice lock: re-ask so the entry gets measured
     return () => w.stop()
   }, [handsFree, micOk, phase, lang]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <section className="hero relative overflow-hidden rounded-3xl p-5 text-white shadow-xl shadow-blue-900/20 md:p-8">
+      {shopOpen !== null && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white/10 px-4 py-2">
+          <span className="font-medium">{shopOpen ? '🟢 Dukaan khuli hai' : '🔴 Dukaan band hai'}{VP.loadProfile() ? ' · 🔒 Voice lock on' : ''}</span>
+          <button disabled={busy} onClick={() => start(shopOpen ? 'dukaan band karo' : 'dukaan kholo')}
+            className="rounded-xl bg-white px-3 py-1.5 text-sm font-semibold text-brand disabled:opacity-50">
+            {shopOpen ? 'Dukaan band karein + hisaab' : 'Dukaan kholein'}
+          </button>
+        </div>
+      )}
       <div className="flex flex-col items-center gap-5 md:flex-row md:items-start md:gap-8">
         <button
           onClick={() => (phase === 'idle' ? start() : phase === 'waiting' && micOk ? hear() : phase === 'listening' ? listener.current?.stop() : stop())}
@@ -489,6 +525,54 @@ function Settings({ lang, setLang }: { lang: Lang; setLang: (l: Lang) => void })
         ))}
         <p className="text-sm text-slate-500">Hindi listens in Devanagari (hi-IN); Hinglish listens as Indian English (en-IN). Replies are spoken in Hindi.</p>
       </fieldset>
+      <VoiceLock lang={lang} />
     </div>
+  )
+}
+
+const ENROLL_LINE = 'Main is dukaan ka maalik hoon, aur BolKhata mein sirf meri awaaz se entry hogi'
+
+function VoiceLock({ lang }: { lang: Lang }) {
+  const [prof, setProf] = useState(VP.loadProfile())
+  const [prints, setPrints] = useState<VP.Print[]>([])
+  const [rec, setRec] = useState(false)
+  const [msg, setMsg] = useState('')
+  /** Record one utterance and return its voiceprint. */
+  const record = async () => {
+    setRec(true); setMsg('Boliye…')
+    const stop = VP.capture()
+    try { await listen(lang, (t) => setMsg(`🗣️ ${t}`), () => {}) } catch { /* mic error */ }
+    setRec(false)
+    return stop()
+  }
+  const addSample = async () => {
+    const p = await record()
+    if (!p) return setMsg('Awaaz kam aayi. Thoda lamba aur saaf boliye.')
+    const next = [...prints, p]
+    setPrints(next)
+    if (next.length >= 3) { const pr = VP.enroll(next); VP.saveProfile(pr); setProf(pr); setPrints([]); setMsg('✅ Voice lock on. Ab sirf aapki awaaz se entry hogi.') }
+    else setMsg(`Sample ${next.length}/3 ho gaya. Ek baar aur.`)
+  }
+  const test = async () => {
+    const p = await record()
+    if (!p || !prof) return setMsg('Awaaz kam aayi, dobara boliye.')
+    const sc = VP.score(p, prof)
+    setMsg(sc <= prof.threshold ? `✅ Maalik ki awaaz (score ${sc.toFixed(2)} ≤ ${prof.threshold.toFixed(2)})` : `⛔ Doosri awaaz (score ${sc.toFixed(2)} > ${prof.threshold.toFixed(2)})`)
+  }
+  return (
+    <section className="card space-y-3 p-4">
+      <h2 className="font-semibold">🔒 Owner voice lock</h2>
+      <p className="text-sm text-slate-600">Sirf maalik ki awaaz se entry. Teen baar yeh line boliye: <i>“{ENROLL_LINE}”</i></p>
+      {!canListen && <p className="text-sm text-amber-700">Is browser mein mic nahi chalta. Chrome use kariye.</p>}
+      <div className="flex flex-wrap gap-2">
+        <button disabled={rec || !canListen} onClick={addSample} className="rounded-xl bg-brand px-4 py-2 font-semibold text-white disabled:opacity-50">
+          {prof ? 'Dobara record karein' : `Sample record karein (${prints.length}/3)`}
+        </button>
+        {prof && <button disabled={rec} onClick={test} className="rounded-xl bg-black/5 px-4 py-2 font-semibold">Test my voice</button>}
+        {prof && <button disabled={rec} onClick={() => { VP.saveProfile(null); setProf(null); setMsg('Voice lock band.') }} className="rounded-xl bg-black/5 px-4 py-2 font-semibold">Lock band karein</button>}
+      </div>
+      {msg && <p className="rounded-xl bg-brand-soft px-3 py-2 text-sm">{msg}</p>}
+      <p className="text-xs text-slate-500">Sirf is phone/browser par save hota hai. Yeh halka check hai: shor mein kabhi galat mana kar sakta hai, aur recording se dhokha ho sakta hai. Screen ke buttons aur typing lock se bahar hain (phone maalik ke paas hai).</p>
+    </section>
   )
 }

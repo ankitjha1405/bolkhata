@@ -1,3 +1,5 @@
+import * as VP from './voiceprint'
+
 // Chrome Web Speech API wrappers. Languages live here so new ones are one line each.
 export const LANGS = {
   hi: { label: 'हिन्दी (Hindi)', stt: 'hi-IN', tts: 'hi-IN' },
@@ -55,7 +57,9 @@ export async function speak(text: string, lang: Lang, barge?: (partial: string) 
     let r: any = null // eslint-disable-line @typescript-eslint/no-explicit-any
     let user = ''
     let interrupted = false
+    let measure: () => VP.Print | null = () => null
     if (barge && SR) {
+      if (VP.loadProfile()) measure = VP.capture()
       r = new SR()
       r.lang = LANGS[lang].stt
       r.interimResults = true
@@ -67,7 +71,7 @@ export async function speak(text: string, lang: Lang, barge?: (partial: string) 
         barge(t)
       }
       r.onerror = () => {}
-      r.onend = () => { if (interrupted) done(user) } // wait for the user's full sentence
+      r.onend = () => { if (interrupted) { VP.last.print = measure(); done(user) } else measure() } // wait for the user's full sentence
       try { r.start() } catch { r = null }
     }
     const finish = () => { if (!interrupted) { try { r?.abort() } catch { /* not started */ } done() } }
@@ -96,6 +100,8 @@ export function listen(lang: Lang, onPartial: (t: string) => void, handle: (l: L
     r.maxAlternatives = 5
     let final = ''
     lastAlternatives = []
+    const measure = VP.loadProfile() ? VP.capture() : () => null // owner voice lock: measure this utterance
+    VP.last.print = null
     // nobody speaks within silenceMs -> stop and resolve ''
     const quiet = silenceMs ? setTimeout(() => { if (!final) r.stop() }, silenceMs) : undefined
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -110,7 +116,7 @@ export function listen(lang: Lang, onPartial: (t: string) => void, handle: (l: L
     }
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     r.onerror = (e: any) => (e.error === 'not-allowed' || e.error === 'service-not-allowed' ? reject(new Error('not-allowed')) : e.error === 'no-speech' ? resolve('') : reject(new Error(e.error)))
-    r.onend = () => resolve(final.trim())
+    r.onend = () => { VP.last.print = measure(); resolve(final.trim()) }
     r.start()
     handle({ stop: () => r.stop() })
   })
