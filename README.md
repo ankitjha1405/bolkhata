@@ -52,6 +52,18 @@ Then answer **haan / nahi** by voice (or the buttons). Mic blocked or not Chrome
 
 Dashboard (today's credit and repayments, total outstanding, recent activity) · big voice mic with live transcript · customer list with search, add customer, per-customer ledger · transaction history · Hindi / Hinglish setting (recognition `hi-IN` / `en-IN`). New languages: add an entry in `frontend/src/voice.ts` and keywords in `backend/parser.py`.
 
+**Talk like a real shop (all keyless, no AI API):**
+- **Many entries, one breath:** "Mohan ko 200, Suresh ne 500 diye aur Sunita ko dedh sau" → one confirm card, 3 entries.
+- **Self-correction:** "Priya ko 500… nahi nahi, 300 udhaar" saves 300.
+- **Items, not just money:** "Mohan ne 2 kilo cheeni aur ek Parle-G liya, 140" stores "2 kilo chini ek parle g"; ask "Mohan ne kya kya liya?"
+- **WhatsApp reminder + receipt:** "Sunita ko yaad dilao" → ready Hindi message (wa.me link); every save offers a receipt to the customer.
+- **Hands-free:** tick Hands-free and say "Bol Khata, Ramesh ko 200 udhaar"; no tap.
+- **Closing summary:** "aaj ka hisaab batao" speaks today's totals and the biggest due.
+- **Risk flag:** warns before more credit when the balance would cross ₹1,000 with no payment in 30 days.
+- **Learns your shop:** misheard "remix"? Say the right name once; next time "remix" means Ramesh.
+- **Smarter hearing:** Chrome's top 5 guesses are ranked against your customer list.
+- **Offline:** installable app shell; entries spoken without internet are queued and replayed.
+
 ## API
 
 `GET /api/dashboard` · `GET|POST /api/customers` · `GET /api/customers/{id}` · `POST /api/transactions/preview` · `POST /api/transactions` · `GET /api/transactions`

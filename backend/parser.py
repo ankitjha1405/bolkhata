@@ -93,33 +93,61 @@ def _num(w):
     return float(w) if re.fullmatch(r"\d+(?:\.\d+)?", w) else _NUM.get(w)
 
 
-def parse_amount(t: str):
-    """First contiguous run of number words/digits: 'do hazar panch sau'=2500, '2 hazar 500'=2500, 'two fifty'=250."""
-    ws = t.split()
-    total = cur = 0.0
-    started = False
-    for i, w in enumerate(ws):
-        n, m = _num(w), _MULT.get(w)
-        nxt = ws[i + 1] if i + 1 < len(ws) else ""
-        if w == "do" and not (nxt in _MULT or (_num(nxt) or 0) >= 10):
-            n = None  # "de do" / "likh do", not the number two
-        if w in ("so", "k") and not started:
-            m = None
-        if n is not None:
-            if started and 0 < cur < 10 and cur == int(cur) and 10 <= n < 100 and total == 0:
-                cur = cur * 100 + n  # "two fifty" / "do pachas" = 250
+_UNITS = set(_words(["kilo", "kg", "kilogram", "gram", "gm", "litre", "liter", "ltr", "packet", "dozen", "darjan", "piece",
+                     "pis", "bottle", "botal", "box", "dabba", "bori", "katta", "pav", "paav", "plate", "cup", "glass", "meter"]))
+_MONEY = set(_words(["rupaye", "rupay", "rupee", "rupees", "rs", "ru", "ka", "ki", "ke"]))
+
+
+def _runs(t: str):
+    """All contiguous number runs: [(value, start, end)]. 'do hazar panch sau'=2500, '2 hazar 500'=2500, 'two fifty'=250."""
+    ws, out, i = t.split(), [], 0
+    while i < len(ws):
+        total = cur = 0.0
+        started, j = False, i
+        while j < len(ws):
+            w = ws[j]
+            n, m = _num(w), _MULT.get(w)
+            nxt = ws[j + 1] if j + 1 < len(ws) else ""
+            if w == "do" and not (nxt in _MULT or (_num(nxt) or 0) >= 10):
+                n = None  # "de do" / "likh do", not the number two
+            if w in ("so", "k") and not started:
+                m = None
+            if n is not None:
+                if started and 0 < cur < 10 and cur == int(cur) and 10 <= n < 100 and total == 0:
+                    cur = cur * 100 + n  # "two fifty" / "do pachas" = 250
+                else:
+                    cur += n
+                started = True
+            elif m is not None and (started or w in _LONE_MULT):
+                cur = (cur or 1) * m
+                if m >= 1000:
+                    total += cur
+                    cur = 0
+                started = True
             else:
-                cur += n
-            started = True
-        elif m is not None and (started or w in _LONE_MULT):
-            cur = (cur or 1) * m
-            if m >= 1000:
-                total += cur
-                cur = 0
-            started = True
-        elif started:
-            break
-    return (total + cur) if started else None
+                break
+            j += 1
+        if started:
+            out.append((total + cur, i, j))
+            i = j
+        else:
+            i += 1
+    return out
+
+
+def _money_run(t: str):
+    """The run that is the rupee amount: not a quantity ('2 kilo'); '... rupaye/ka' wins; else the largest."""
+    ws = t.split()
+    runs = [r for r in _runs(t) if not (r[2] < len(ws) and ws[r[2]] in _UNITS)]
+    if not runs:
+        return None
+    money = [r for r in runs if r[2] < len(ws) and ws[r[2]] in _MONEY]
+    return (money or [max(runs, key=lambda r: r[0])])[0] if money or len(runs) > 1 else runs[0]
+
+
+def parse_amount(t: str):
+    r = _money_run(t)
+    return r[0] if r else None
 
 
 def _is_name(w: str) -> bool:
@@ -139,11 +167,23 @@ def parse_name(t: str):
     return next((w for w in words if _is_name(w)), None)
 
 
-def detect(text: str) -> dict:
-    """-> {intent: CREDIT|PAYMENT|QUERY_CUSTOMER|QUERY_TOTAL|UNKNOWN, name, amount, normalized}"""
-    t = normalize(text)
+REMIND_WORDS = _words(["yaad dila", "yaad dilao", "yaad dilana", "remind", "reminder", "tagada", "message bhejo", "whatsapp"])
+TODAY_WORDS = _words(["aaj ka hisaab", "aaj ka total", "aaj ka summary", "din ka hisaab", "aaj kitna", "summary", "aaj ki report"])
+ITEMS_WORDS = _words(["kya kya", "kya liya", "kya kharida", "kya samaan", "kya saman"])
+_CORRECTION = re.compile(r"\b(nahi nahi|nahin nahin|nai nai|no no|matlab|sorry|galti se|i mean|nahi balki)\b")
+_FILLER = set(_words(["diya", "diye", "di", "de", "do", "dena", "kiya", "kiye", "kie", "kar", "karo", "hai", "tha", "the", "gaya", "gaye", "gayi",
+                      "liya", "liye", "lie", "le", "mein", "me", "aur", "bhi", "wala", "wali", "rupaye", "rupay", "rs", "abhi", "aaj"]))
+
+
+def _core(t: str) -> dict:
     amount, name = parse_amount(t), parse_name(t)
-    if _has(t, QUERY_WORDS) and amount is None:
+    if _has(t, REMIND_WORDS):
+        intent = "REMIND"
+    elif _has(t, TODAY_WORDS):
+        intent = "QUERY_TODAY"
+    elif _has(t, ITEMS_WORDS) and name:
+        intent = "QUERY_ITEMS"
+    elif _has(t, QUERY_WORDS) and amount is None:
         intent = "QUERY_CUSTOMER" if name else "QUERY_TOTAL"
     elif _has(t, PAYMENT_WORDS):
         intent = "PAYMENT"
@@ -153,7 +193,42 @@ def detect(text: str) -> dict:
         intent = "PAYMENT"  # "Ramesh ne 100 diye" = customer paid us
     else:
         intent = "UNKNOWN"
-    return {"intent": intent, "name": name, "amount": amount, "normalized": t}
+    return {"intent": intent, "name": name, "amount": amount}
+
+
+def items(t: str, name: str | None) -> str | None:
+    """What was bought: words left after removing name, amount, keywords. 'ramesh ne 2 kilo chini liya 140' -> '2 kilo chini'."""
+    ws = t.split()
+    r = _money_run(t)
+    drop = set(range(r[1], r[2])) if r else set()
+    keep = [w for i, w in enumerate(ws) if i not in drop and w != name and w not in _STOP and w not in _KEYWORDS
+            and w not in _FILLER and w not in _HONORIFIC and w not in _PARTICLES]
+    while keep and keep[-1] in _UNITS | {"aur"}:
+        keep.pop()
+    return " ".join(keep) if any(w.isalpha() and w not in _UNITS for w in keep) else None
+
+
+def detect(text: str) -> dict:
+    """-> {intent, name, amount, items, normalized}. Self-corrections ('500 nahi nahi 300') keep what comes after."""
+    t = normalize(text)
+    d = _core(t)
+    marks = list(_CORRECTION.finditer(t))
+    if marks:
+        head, tail = t[:marks[-1].start()], t[marks[-1].end():]
+        h, tl = _core(head), _core(tail)
+        d = {"intent": tl["intent"] if tl["intent"] != "UNKNOWN" else h["intent"],
+             "name": tl["name"] or h["name"], "amount": tl["amount"] if tl["amount"] is not None else h["amount"]}
+        t_items = tail if tl["amount"] is not None else head
+    else:
+        t_items = t
+    it = items(t_items, d["name"]) if d["intent"] in ("CREDIT", "PAYMENT") else None
+    return d | {"items": it, "normalized": t}
+
+
+def split_entries(text: str) -> list[str]:
+    """Candidate parts of a multi-entry sentence. Caller decides if they are really separate entries."""
+    parts = re.split(r"[,;।|]|\b(?:aur|and|phir|fir|uske baad)\b|\bऔर\b|\bफिर\b", text, flags=re.I)
+    return [p.strip() for p in parts if p and p.strip()]
 
 
 def yes_no(text: str):

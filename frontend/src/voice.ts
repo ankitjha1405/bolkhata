@@ -71,3 +71,28 @@ export function listen(lang: Lang, onPartial: (t: string) => void, handle: (l: L
     handle({ stop: () => r.stop() })
   })
 }
+
+const WAKE = /\b(bol ?kh?ata|bolkhata|bol kata|bole khata|बोल ?खाता|बोलखाता)\b[\s,.!]*/i
+
+/** Hands-free: listen continuously for "Bol Khata". onWake gets whatever was said after it ('' if nothing). */
+export function wake(lang: Lang, onWake: (rest: string) => void): Listener {
+  let on = true
+  let r: any // eslint-disable-line @typescript-eslint/no-explicit-any
+  const run = () => {
+    if (!on || !SR) return
+    r = new SR()
+    r.lang = LANGS[lang].stt
+    r.continuous = true
+    r.interimResults = false
+    r.onresult = (e: any) => { // eslint-disable-line @typescript-eslint/no-explicit-any
+      const t: string = e.results[e.results.length - 1][0].transcript
+      const m = t.match(WAKE)
+      if (m) { on = false; r.stop(); onWake(t.slice((m.index ?? 0) + m[0].length).trim()) }
+    }
+    r.onend = () => setTimeout(run, 300) // Chrome stops after silence; keep listening
+    r.onerror = () => {}
+    try { r.start() } catch { /* already started */ }
+  }
+  run()
+  return { stop: () => { on = false; r?.stop() } }
+}

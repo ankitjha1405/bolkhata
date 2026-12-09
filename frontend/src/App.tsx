@@ -1,12 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, rs, when, type Customer, type Dashboard, type Preview, type Tx } from './api'
-import { LANGS, canListen, lastAlternatives, listen, speak, type Lang, type Listener } from './voice'
+import { LANGS, canListen, lastAlternatives, listen, speak, wake, type Lang, type Listener } from './voice'
 
 type Page = 'overview' | 'customers' | 'transactions' | 'settings'
 type Phase = 'idle' | 'speaking' | 'listening' | 'waiting' | 'thinking'
 const SAMPLES = [
   'Ramesh ko 250 rupaye ka samaan udhaar diya',
   'Suresh ne 200 rupaye wapas diye',
+  'Mohan ko 200, Suresh ne 500 diye aur Sunita ko dedh sau',
+  'Priya ko 500 nahi nahi 300 udhaar',
+  'Mohan ne 2 kilo cheeni aur ek Parle-G liya, 140',
+  'Sunita ko yaad dilao',
+  'aaj ka hisaab batao',
   'सुनीता को पांच सौ रुपये उधार दिए',
   'Mohan ka balance kitna hai',
   'Kamla ko 90 rupaye udhaar',
@@ -133,6 +138,11 @@ function Assistant({ lang, onSaved, openCustomer }: { lang: Lang; onSaved: () =>
   const [saved, setSaved] = useState<Customer | null>(null)
   const [micOk, setMicOk] = useState(canListen)
   const [typed, setTyped] = useState('')
+  const [link, setLink] = useState<{ href: string; label: string } | null>(null) // WhatsApp reminder / receipt
+  const [handsFree, setHandsFree] = useState(store.get('handsFree') === '1')
+  const [queue, setQueue] = useState<string[]>(() => { try { return JSON.parse(store.get('offlineQueue') || '[]') } catch { return [] } })
+  useEffect(() => store.set('offlineQueue', JSON.stringify(queue)), [queue])
+  useEffect(() => store.set('handsFree', handsFree ? '1' : '0'), [handsFree])
   const answer = useRef<((s: string) => void) | null>(null)
   const listener = useRef<Listener | null>(null)
   const session = useRef(0)
@@ -164,9 +174,14 @@ function Assistant({ lang, onSaved, openCustomer }: { lang: Lang; onSaved: () =>
   }
 
   const handle = async (text: string, id: number, customerId?: number): Promise<void> => {
-    setHeard(text); setPhase('thinking'); setSaved(null)
+    setHeard(text); setPhase('thinking'); setSaved(null); setLink(null)
     let p: Preview
-    try { p = await api.preview(text, customerId, lastAlternatives[0] === text ? lastAlternatives : []) } catch (e) { setBot(`Error: ${(e as Error).message}`); setPhase('idle'); return }
+    try { p = await api.preview(text, customerId, lastAlternatives[0] === text ? lastAlternatives : []) } catch (e) {
+      if (!navigator.onLine || e instanceof TypeError) { // network down: keep the sentence, process when back online
+        setQueue((q) => [...q, text]); await say('Internet nahi hai. Entry yaad rakh li, net aate hi karenge.'); setPhase('idle'); return
+      }
+      setBot(`Error: ${(e as Error).message}`); setPhase('idle'); return
+    }
     if (session.current !== id) return
     text = p.heard; setHeard(text)
     setPreview(p)
@@ -178,14 +193,35 @@ function Assistant({ lang, onSaved, openCustomer }: { lang: Lang; onSaved: () =>
       case 'new_customer': {
         const ok = await yesNo(id)
         if (ok === null) return
+        if (!ok && p.status === 'new_customer') { // maybe the mic misheard an existing name: learn it ('remix' -> Ramesh)
+          await say('Kis grahak ki entry thi? Naam boliye, ya cancel boliye.')
+          const a = await ask()
+          if (session.current !== id) return
+          const found = (await api.yesno(a)).answer === 'no' ? undefined : (await api.customers(a))[0]
+          if (found) { await api.alias(p.name!, found.id); return handle(text, id, found.id) }
+        }
         if (!ok) { setPreview(null); await say('Theek hai, entry radd kar di.'); break }
         try {
-          const r = await api.save({ customer_id: p.customer?.id, new_customer_name: p.customer ? undefined : p.name!, type: p.intent, amount: p.amount!, description: text, request_id: requestId })
+          const r = await api.save({ customer_id: p.customer?.id, new_customer_name: p.customer ? undefined : p.name!, type: p.intent, amount: p.amount!, description: p.items || text, request_id: requestId })
           setPreview(null); setSaved(r.customer); onSaved()
+          if (r.customer.phone) setLink({ href: r.receipt_link, label: `📲 ${r.customer.name} ko WhatsApp receipt bhejein` })
           await say(r.say)
         } catch (e) { await say(`Entry save nahi hui: ${(e as Error).message}`) }
         break
       }
+      case 'multi': {
+        const ok = await yesNo(id)
+        if (ok === null) return
+        if (!ok) { setPreview(null); await say('Theek hai, sab radd kar diya.'); break }
+        try {
+          for (const [i, e] of p.entries!.entries())
+            await api.save({ customer_id: e.customer.id, type: e.intent, amount: e.amount, description: e.items || undefined, request_id: `${requestId}-${i}` })
+          setPreview(null); onSaved()
+          await say(`Ho gaya! ${p.entries!.length} entry save ho gayi.`)
+        } catch (e) { await say(`Kuch entry save nahi hui: ${(e as Error).message}`) }
+        break
+      }
+      case 'remind': setLink({ href: p.link!, label: `💬 ${p.customer!.name} ko WhatsApp reminder bhejein` }); break
       case 'ambiguous': {
         const a = await ask()
         if (session.current !== id) return
@@ -216,6 +252,13 @@ function Assistant({ lang, onSaved, openCustomer }: { lang: Lang; onSaved: () =>
   const reply = (s: string) => (answer.current ? answer.current(s) : start(s))
   const busy = phase !== 'idle'
 
+  // Hands-free: while idle, say "Bol Khata" (optionally followed by the entry) to start
+  useEffect(() => {
+    if (!handsFree || !micOk || phase !== 'idle') return
+    const w = wake(lang, (rest) => start(rest || undefined))
+    return () => w.stop()
+  }, [handsFree, micOk, phase, lang]) // eslint-disable-line react-hooks/exhaustive-deps
+
   return (
     <section className="hero relative overflow-hidden rounded-3xl p-5 text-white shadow-xl shadow-blue-900/20 md:p-8">
       <div className="flex flex-col items-center gap-5 md:flex-row md:items-start md:gap-8">
@@ -234,17 +277,25 @@ function Assistant({ lang, onSaved, openCustomer }: { lang: Lang; onSaved: () =>
             {{ idle: 'Tap to speak', speaking: 'BolKhata bol raha hai…', listening: 'Sun raha hoon…', waiting: micOk ? 'Mic dabaiye ya neeche chuniye' : 'Neeche chuniye ya likhiye', thinking: 'Samajh raha hoon…' }[phase]}
           </div>
           <p className="text-xl font-semibold leading-snug md:text-2xl" aria-live="polite">{bot}</p>
+          {micOk && (
+            <label className="flex w-fit cursor-pointer items-center gap-2 rounded-full bg-white/10 px-3 py-1.5 text-sm">
+              <input type="checkbox" checked={handsFree} onChange={(e) => setHandsFree(e.target.checked)} className="accent-white" />
+              🙌 Hands-free: bas boliye “Bol Khata…”{handsFree && phase === 'idle' ? ' (sun raha hoon)' : ''}
+            </label>
+          )}
           {heard && <p className="rounded-xl bg-white/10 px-3 py-2 text-white/90">🗣️ “{heard}”</p>}
 
           {preview && ['confirm', 'new_customer'].includes(preview.status) && (
             <div className="rounded-2xl bg-white p-4 text-ink">
               {preview.duplicate && <div className="mb-2 rounded-lg bg-amber-100 px-3 py-1.5 text-sm text-amber-900">⚠️ Possible duplicate: same entry in the last few minutes</div>}
+              {preview.risk && <div className="mb-2 rounded-lg bg-red-100 px-3 py-1.5 text-sm text-red-900">🚩 {preview.risk}</div>}
               {preview.status === 'new_customer' && <div className="mb-2 rounded-lg bg-brand-soft px-3 py-1.5 text-sm">✨ New customer will be created</div>}
               <dl className="grid grid-cols-3 gap-2 text-center">
                 <div><dt className="text-xs text-slate-500">Grahak</dt><dd className="font-bold">{preview.customer?.name ?? preview.name}</dd></div>
                 <div><dt className="text-xs text-slate-500">Rakam</dt><dd className="text-lg font-bold">{rs(preview.amount!)}</dd></div>
                 <div><dt className="text-xs text-slate-500">Type</dt><dd className={`font-bold ${preview.intent === 'CREDIT' ? 'text-due' : 'text-got'}`}>{preview.intent === 'CREDIT' ? 'Udhaar' : 'Payment'}</dd></div>
               </dl>
+              {preview.items && <p className="mt-2 text-center text-sm text-slate-600">🛒 {preview.items}</p>}
               {preview.customer && <p className="mt-2 text-center text-sm text-slate-600">Baaki: {rs(preview.customer.balance)} → <b>{rs(preview.new_balance!)}</b></p>}
               <div className="mt-3 grid grid-cols-2 gap-2">
                 <button onClick={() => reply('haan')} className="rounded-xl bg-brand py-3 text-lg font-semibold text-white">✓ Haan, save</button>
@@ -258,6 +309,32 @@ function Assistant({ lang, onSaved, openCustomer }: { lang: Lang; onSaved: () =>
                 <button key={m.id} onClick={() => reply(`#${m.id}`)} className="rounded-xl bg-white px-4 py-3 text-left text-ink">
                   <div className="font-semibold">{m.name}</div><div className="text-sm text-slate-500">Baaki {rs(m.balance)}</div>
                 </button>
+              ))}
+            </div>
+          )}
+          {preview?.status === 'multi' && (
+            <div className="rounded-2xl bg-white p-4 text-ink">
+              <ul className="divide-y divide-black/5">
+                {preview.entries!.map((e, i) => (
+                  <li key={i} className="flex items-center justify-between gap-3 py-2">
+                    <div className="min-w-0"><div className="truncate font-semibold">{e.customer.name}</div>
+                      <div className="text-sm text-slate-500">{e.intent === 'CREDIT' ? 'Udhaar' : 'Payment'}{e.items ? ` · ${e.items}` : ''} · baaki → {rs(e.new_balance)}</div></div>
+                    <div className={`shrink-0 text-lg font-bold ${e.intent === 'CREDIT' ? 'text-due' : 'text-got'}`}>{e.intent === 'CREDIT' ? '+' : '−'}{rs(e.amount)}</div>
+                  </li>
+                ))}
+              </ul>
+              <div className="mt-3 grid grid-cols-2 gap-2">
+                <button onClick={() => reply('haan')} className="rounded-xl bg-brand py-3 text-lg font-semibold text-white">✓ Sab save</button>
+                <button onClick={() => reply('nahi')} className="rounded-xl bg-black/5 py-3 text-lg font-semibold">✕ Nahi</button>
+              </div>
+            </div>
+          )}
+          {link && <a href={link.href} target="_blank" rel="noreferrer" className="block w-full rounded-2xl bg-[#25D366] px-4 py-3 text-center font-semibold text-white">{link.label}</a>}
+          {queue.length > 0 && (
+            <div className="rounded-2xl bg-white/15 p-3">
+              <div className="mb-1 text-sm font-semibold">📴 Offline mein boli gayi entries ({queue.length})</div>
+              {queue.map((q, i) => (
+                <button key={i} disabled={busy} onClick={() => { setQueue((x) => x.filter((_, j) => j !== i)); start(q) }} className="mb-1 block w-full truncate rounded-lg bg-white/10 px-3 py-1.5 text-left text-sm hover:bg-white/20">▶ {q}</button>
               ))}
             </div>
           )}
@@ -345,14 +422,16 @@ function AddCustomer({ done }: { done: () => void }) {
 
 function CustomerDetail({ id, tick, back }: { id: number; tick: number; back: () => void }) {
   const [c, setC] = useState<(Customer & { transactions: Tx[] }) | null>(null)
-  useEffect(() => { api.customer(id).then(setC) }, [id, tick])
+  const [remindLink, setRemindLink] = useState('')
+  useEffect(() => { api.customer(id).then(setC); api.remind(id).then((r) => setRemindLink(r.link)).catch(() => {}) }, [id, tick])
   if (!c) return <p>Loading…</p>
   const credit = c.transactions.filter((t) => t.type === 'CREDIT').reduce((s, t) => s + t.amount, 0)
   const paid = c.transactions.filter((t) => t.type === 'PAYMENT').reduce((s, t) => s + t.amount, 0)
   return (
     <div className="space-y-4">
       <button onClick={back} className="text-brand font-medium">← All customers</button>
-      <div><h1 className="text-2xl font-bold">{c.name}</h1>{c.phone && <p className="text-slate-500">📞 {c.phone}</p>}</div>
+      <div><h1 className="text-2xl font-bold">{c.name}</h1>{c.phone && <p className="text-slate-500">📞 {c.phone}</p>}
+        {c.balance > 0 && remindLink && <a href={remindLink} target="_blank" rel="noreferrer" className="mt-2 inline-block rounded-xl bg-[#25D366] px-4 py-2 font-semibold text-white">💬 WhatsApp reminder bhejein</a>}</div>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Opening balance" value={rs(c.opening_balance)} />
         <Stat label="Udhaar diya" value={rs(credit)} tone="due" />

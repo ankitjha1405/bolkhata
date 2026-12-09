@@ -2,9 +2,10 @@ export type Customer = { id: number; name: string; phone: string | null; opening
 export type Tx = { id: number; customer_id: number; customer_name: string; type: 'CREDIT' | 'PAYMENT'; amount: number; description: string | null; created_at: string }
 export type Dashboard = { today_credit: number; today_payments: number; total_outstanding: number; customer_count: number; recent: Tx[] }
 export type Preview = {
-  status: 'confirm' | 'new_customer' | 'ambiguous' | 'missing_amount' | 'missing_customer' | 'invalid_amount' | 'unclear' | 'unknown_customer' | 'answer'
-  intent: string; name: string | null; amount: number | null; say: string; heard: string
-  customer?: Customer; matches?: Customer[]; new_balance?: number; duplicate?: boolean
+  status: 'confirm' | 'new_customer' | 'ambiguous' | 'missing_amount' | 'missing_customer' | 'invalid_amount' | 'unclear' | 'unknown_customer' | 'answer' | 'multi' | 'remind'
+  intent: string; name: string | null; amount: number | null; say: string; heard: string; items?: string | null
+  customer?: Customer; matches?: Customer[]; new_balance?: number; duplicate?: boolean; risk?: string | null; link?: string
+  entries?: { customer: Customer; intent: 'CREDIT' | 'PAYMENT'; amount: number; items: string | null; new_balance: number }[]
 }
 
 async function call<T>(path: string, body?: unknown): Promise<T> {
@@ -21,7 +22,9 @@ export const api = {
   transactions: () => call<Tx[]>('/transactions'),
   preview: (text: string, customer_id?: number, alternatives: string[] = []) => call<Preview>('/transactions/preview', { text, customer_id, alternatives }),
   save: (b: { customer_id?: number; new_customer_name?: string; type: string; amount: number; description?: string; request_id: string }) =>
-    call<{ customer: Customer; say: string }>('/transactions', b),
+    call<{ customer: Customer; say: string; receipt_link: string }>('/transactions', b),
+  alias: (heard: string, customer_id: number) => call('/aliases', { heard, customer_id }),
+  remind: (id: number) => call<{ link: string }>(`/customers/${id}/remind`),
   yesno: (text: string) => call<{ answer: 'yes' | 'no' | null }>('/yesno', { text }),
 }
 

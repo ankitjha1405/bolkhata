@@ -67,6 +67,7 @@ def init():
         CREATE TABLE IF NOT EXISTS transactions(id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id),
           type TEXT NOT NULL CHECK(type IN ('CREDIT','PAYMENT')), amount REAL NOT NULL CHECK(amount > 0),
           description TEXT, created_at TEXT NOT NULL, request_id TEXT UNIQUE);
+        CREATE TABLE IF NOT EXISTS aliases(heard TEXT PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id));
         """)
         if c.execute("SELECT COUNT(*) FROM customers").fetchone()[0] == 0:
             seed(c)
@@ -166,6 +167,57 @@ def _fmt(n):
     return f"{n:,.0f}" if n == int(n) else f"{n:,.2f}"
 
 
+def _wa(cust, text):
+    """WhatsApp click-to-chat link; no API key. Indian 10-digit numbers get +91."""
+    from urllib.parse import quote
+    digits = "".join(ch for ch in (cust.get("phone") or "") if ch.isdigit())
+    if len(digits) == 10:
+        digits = "91" + digits
+    return f"https://wa.me/{digits}?text={quote(text)}"
+
+
+def _remind_text(cust):
+    return (f"Namaste {cust['name']} ji 🙏\nAapka hamari dukaan par ₹{_fmt(cust['balance'])} ka udhaar baaki hai. "
+            f"Jab suvidha ho, chuka dijiye. Dhanyavaad!\n— BolKhata se bheja gaya")
+
+
+def _receipt_text(cust, typ, amount, note):
+    what = "udhaar likha gaya" if typ == "CREDIT" else "payment mila"
+    return (f"Namaste {cust['name']} ji 🙏\n₹{_fmt(amount)} {what}{f' ({note})' if note else ''}.\n"
+            f"Ab kul baaki: ₹{_fmt(cust['balance'])}.\n— BolKhata")
+
+
+def _match(c, name, cs):
+    """Customer matches for a heard name: learned aliases first ('remix' -> Ramesh), then fuzzy."""
+    if not name:
+        return []
+    a = c.execute("SELECT customer_id FROM aliases WHERE heard=?", (P.loose(name),)).fetchone()
+    if a:
+        return [x | {"score": 1.0} for x in cs if x["id"] == a[0]]
+    return [next(x for x in cs if x["id"] == m["id"]) | {"score": m["score"]} for m in P.match_customers(name, cs)]
+
+
+def _risk(c, cust, new_balance):
+    """Simple credit-risk rule: big balance and no payment in 30 days."""
+    if new_balance < 1000:
+        return None
+    since = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat(timespec="seconds")
+    paid = c.execute("SELECT 1 FROM transactions WHERE customer_id=? AND type='PAYMENT' AND created_at>=?", (cust["id"], since)).fetchone()
+    return None if paid else f"{cust['name']} ne 30 din se koi payment nahi diya, aur baaki {_fmt(new_balance)} ho jayega."
+
+
+def _today(c, cs):
+    ist = timezone(timedelta(hours=5, minutes=30))
+    start = datetime.now(ist).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc).isoformat(timespec="seconds")
+    s = lambda typ: c.execute("SELECT COALESCE(SUM(amount),0), COUNT(*) FROM transactions WHERE type=? AND created_at>=?", (typ, start)).fetchone()
+    (cr, ncr), (pa, npa) = s("CREDIT"), s("PAYMENT")
+    top = max(cs, key=lambda x: x["balance"], default=None)
+    say = f"Aaj {ncr} entry mein {_fmt(cr)} rupaye udhaar gaya, aur {npa} payment mein {_fmt(pa)} rupaye aaye."
+    if top and top["balance"] > 0:
+        say += f" Sabse zyada baaki {top['name']} par hai, {_fmt(top['balance'])} rupaye."
+    return say
+
+
 @app.post("/api/transactions/preview")
 def preview(body: PreviewIn):
     """Parse speech, validate, and return what WOULD be saved. Never writes."""
@@ -173,11 +225,27 @@ def preview(body: PreviewIn):
         cs = customers(c)
         text = P.best_guess([body.text, *[a[:500] for a in body.alternatives]], cs)
         d = P.detect(text) | {"heard": text}
+        if not body.customer_id and (multi := _multi(c, text, cs, d)):
+            return multi
         if body.customer_id:
             matches = [x for x in cs if x["id"] == body.customer_id]
         else:
-            matches = P.match_customers(d["name"], cs) if d["name"] else []
-            matches = [next(x for x in cs if x["id"] == m["id"]) | {"score": m["score"]} for m in matches]
+            matches = _match(c, d["name"], cs)
+        if d["intent"] == "QUERY_TODAY":
+            return d | {"status": "answer", "say": _today(c, cs)}
+        if d["intent"] in ("REMIND", "QUERY_ITEMS"):
+            if not matches:
+                return d | {"status": "unknown_customer", "say": f"{d['name'] or 'Is'} naam ka koi grahak nahi mila."}
+            m = matches[0]
+            if d["intent"] == "REMIND":
+                if m["balance"] <= 0:
+                    return d | {"status": "answer", "customer": m, "say": f"{m['name']} ka koi udhaar baaki nahi hai."}
+                return d | {"status": "remind", "customer": m, "link": _wa(m, _remind_text(m)),
+                            "say": f"{m['name']} ka {_fmt(m['balance'])} baaki hai. WhatsApp message taiyaar hai, bhejiye button dabaiye."}
+            since = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat(timespec="seconds")
+            got = [r["description"] for r in tx_rows(c, "WHERE t.customer_id=? AND t.type='CREDIT' AND t.created_at>=?", (m["id"], since), 10) if r["description"]]
+            return d | {"status": "answer", "customer": m,
+                        "say": f"Is mahine {m['name']} ne liya: {', '.join(got[:5])}." if got else f"Is mahine {m['name']} ki koi udhaar entry nahi hai."}
         if d["intent"] == "QUERY_TOTAL":
             tot = sum(max(x["balance"], 0) for x in cs)
             return d | {"status": "answer", "say": f"Kul baaki udhaar {_fmt(tot)} rupaye hai, {sum(x['balance'] > 0 for x in cs)} grahakon par."}
@@ -209,7 +277,30 @@ def preview(body: PreviewIn):
         say = f"{m['name']} " + verb.format(a=_fmt(d["amount"]))
         if dup:
             say = f"Dhyaan dein, yahi entry abhi kuch der pehle bhi hui thi. {say}"
-        return d | {"status": "confirm", "customer": m, "new_balance": m["balance"] + delta, "duplicate": bool(dup), "say": say}
+        risk = _risk(c, m, m["balance"] + delta) if d["intent"] == "CREDIT" else None
+        if risk:
+            say = f"Savdhaan: {risk} {say}"
+        return d | {"status": "confirm", "customer": m, "new_balance": m["balance"] + delta, "duplicate": bool(dup), "risk": risk, "say": say}
+
+
+def _multi(c, text, cs, whole):
+    """'Ramesh ko 200, Suresh ne 500 diye aur Sunita ko dedh sau' -> several entries, only if EVERY part is a known customer + amount."""
+    parts = P.split_entries(text)
+    if len(parts) < 2:
+        return None
+    entries = []
+    for p in parts:
+        d = P.detect(p)
+        intent = d["intent"] if d["intent"] in ("CREDIT", "PAYMENT") else whole["intent"]
+        m = _match(c, d["name"], cs)
+        if intent not in ("CREDIT", "PAYMENT") or d["amount"] is None or not m or not (0 < d["amount"] <= 1_000_000):
+            return None
+        m = m[0]
+        delta = d["amount"] if intent == "CREDIT" else -d["amount"]
+        entries.append({"customer": m, "intent": intent, "amount": d["amount"], "items": d["items"], "new_balance": m["balance"] + delta})
+    lines = [f"{e['customer']['name']} {'ko' if e['intent'] == 'CREDIT' else 'se'} {_fmt(e['amount'])} {'udhaar' if e['intent'] == 'CREDIT' else 'jama'}" for e in entries]
+    return {"status": "multi", "intent": "MULTI", "name": None, "amount": None, "heard": text, "entries": entries,
+            "say": f"{len(entries)} entry: " + ", ".join(lines) + ". Sab save karoon?"}
 
 
 class TxIn(BaseModel):
@@ -239,7 +330,8 @@ def save(body: TxIn):
         c.execute("INSERT INTO transactions(customer_id,type,amount,description,created_at,request_id) VALUES(?,?,?,?,?,?)",
                   (cid, body.type, body.amount, body.description, now(), body.request_id))
         cust = customers(c, cid)[0]
-        return {"customer": cust, "say": f"Ho gaya! {cust['name']} ka total udhaar ab {_fmt(cust['balance'])} rupaye hai."}
+        return {"customer": cust, "receipt_link": _wa(cust, _receipt_text(cust, body.type, body.amount, body.description)),
+                "say": f"Ho gaya! {cust['name']} ka total udhaar ab {_fmt(cust['balance'])} rupaye hai."}
 
 
 @app.get("/api/transactions")
@@ -255,3 +347,29 @@ class YesNoIn(BaseModel):
 @app.post("/api/yesno")
 def yesno(body: YesNoIn):
     return {"answer": P.yes_no(body.text)}
+
+
+class AliasIn(BaseModel):
+    heard: str = Field(min_length=1, max_length=80)
+    customer_id: int
+
+
+@app.post("/api/aliases", status_code=201)
+def learn_alias(body: AliasIn):
+    """Remember that this shop's mic hears 'remix' for Ramesh."""
+    key = P.loose(body.heard)
+    with db() as c:
+        if not customers(c, body.customer_id):
+            raise HTTPException(404, "Customer not found")
+        c.execute("DELETE FROM aliases WHERE heard=?", (key,))
+        c.execute("INSERT INTO aliases(heard, customer_id) VALUES(?,?)", (key, body.customer_id))
+    return {"heard": key, "customer_id": body.customer_id}
+
+
+@app.get("/api/customers/{cid}/remind")
+def remind(cid: int):
+    with db() as c:
+        cust = customers(c, cid)
+        if not cust:
+            raise HTTPException(404, "Customer not found")
+        return {"link": _wa(cust[0], _remind_text(cust[0]))}
