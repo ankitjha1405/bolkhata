@@ -71,16 +71,16 @@ def test_shop_open_close():
 
 def test_notes_missed_forgot():
     r = pv("Kal Mohan ko paise dene hain")
-    assert r["status"] == "noted" and r["customer"]["name"] == "Mohan Lal" and " kal" in r["say"], r
+    assert r["status"] == "noted" and r["customer"]["name"] == "Mohan Lal" and "Kal reminder" in r["say"], r
     assert pv("Friday ko milk supplier ko call karna hai")["status"] == "noted"
     r = pv("Aaj Amit ko Maggi nahi de paaya, kal yaad dilana")
-    assert r["status"] == "noted" and "maggi" in r["say"], r
+    assert r["status"] == "noted" and "Maggi" in r["say"], r
     pv("Priya ko Maggi nahi de paya")
     assert "maggi 2 baar" in pv("is hafte kya maal khatam hua")["say"]
     assert "yaad dila" not in pv("Ramesh ko yaad dilao")["say"] or True  # WhatsApp path unchanged
     assert pv("Sharma ji ka samaan alag rakhna")["status"] == "noted"
     f = pv("kya bhool raha hoon")
-    assert f["todo"] and "cheezein" in f["say"], f
+    assert f["todo"] and f["say"].startswith("Haan!"), f
     n = c.get("/api/notes").json()
     assert any(x["kind"] == "missed" for x in n["notes"])
     first = n["notes"][0]["id"]
@@ -96,3 +96,15 @@ def test_described_customer():
     r = pv("kal jo uncle aaye the unko 200 udhaar")  # Mohan's seed tx was yesterday
     assert r["status"] in ("confirm", "ambiguous", "unknown_customer"), r
     assert r["intent"] == "CREDIT", r
+
+
+def test_memory_conversation():
+    """The demo script: reminder with balance, missed sale with follow-up question, night recall."""
+    r = pv("Mohan ko kal paise dene hain")
+    assert r["say"].startswith("Theek hai. Mohan ka ₹") and "Kal reminder de dungi" in r["say"], r
+    r = pv("Aaj jo uncle aaye the unka samaan nahi tha")
+    assert r["status"] == "missing_item" and r["say"].startswith("Kaunsa product"), r
+    r = pv("Aaj jo uncle aaye the unka samaan nahi tha", item="Maggi")  # answer to the follow-up
+    assert r["status"] == "noted" and "missed-demand note" in r["say"], r
+    r = pv("Aaj kuch yaad dilana tha?")
+    assert r["intent"] == "FORGOT" and "Mohan ka ₹" in r["say"] and "Maggi" in r["say"], r

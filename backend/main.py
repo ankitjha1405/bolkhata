@@ -166,6 +166,7 @@ class PreviewIn(BaseModel):
     customer_id: int | None = None  # set when the user already picked from a list
     alternatives: list[str] = Field(default_factory=list, max_length=5)  # other speech-to-text guesses, best first
     last_customer_id: int | None = None  # who we were just talking about, for "uske / usko"
+    item: str | None = Field(None, max_length=80)  # answer to "Kaunsa product nahi tha?"
 
 
 def _fmt(n):
@@ -231,7 +232,11 @@ def preview(body: PreviewIn):
         text = P.best_guess([body.text, *[a[:500] for a in body.alternatives]], cs)
         rest, desc = P.describe(text) if not body.customer_id else (text, None)
         d = P.detect(rest) | {"heard": text}
-        if desc:  # "jiska 500 baaki hai" / "kal jo aaye the": find who from the ledger
+        if desc and d["intent"] in ("NOTE", "MISSED"):  # a note about "woh uncle" is fine without knowing who
+            found = _described(c, desc, cs)
+            if len(found) == 1:
+                body.customer_id = found[0]["id"]
+        elif desc:  # "jiska 500 baaki hai" / "kal jo aaye the": find who from the ledger
             found = _described(c, desc, cs)
             if not found:
                 return d | {"status": "unknown_customer", "say": "Aisa koi grahak nahi mila. Naam bataiye."}
@@ -249,12 +254,12 @@ def preview(body: PreviewIn):
         else:
             matches = _match(c, d["name"], cs)
         if d["intent"] in ("NOTE", "MISSED"):
-            return _save_note(c, d, text, matches)
+            return _save_note(c, d, text, matches, body.item)
         if d["intent"] == "QUERY_MISSED":
             return d | {"status": "answer", "say": _missed_report(c)}
         if d["intent"] == "FORGOT":
             items = _forgot(c, cs)
-            say = (f"{len(items)} cheezein dhyaan deni hain: " + " ".join(f"{i + 1}. {x}." for i, x in enumerate(items))) if items else "Sab theek hai, abhi kuch pending nahi."
+            say = f"Haan! {_join(items)}." if items else "Nahi, abhi kuch pending nahi hai."
             return d | {"status": "answer", "items": None, "todo": items, "say": say}
         if d["intent"] in ("OPEN_SHOP", "CLOSE_SHOP"):
             return d | {"status": "shop", "action": "open" if d["intent"] == "OPEN_SHOP" else "close", "say": ""}
@@ -286,7 +291,7 @@ def preview(body: PreviewIn):
             if d["amount"] is not None or matches:  # we got part of it: ask only for what is missing
                 what = f"{who} ke {_fmt(d['amount'])} rupaye" if d["name"] and d["amount"] is not None else (who if d["name"] else f"{_fmt(d['amount'])} rupaye")
                 return d | {"status": "missing_intent", "say": f"{what}: udhaar likhna hai ya payment mila hai?"}
-            return d | {"status": "unclear", "say": "Hmm, samjha nahi. Udhaar likhna hai, payment lena hai, ya hisaab dekhna hai?"}
+            return d | {"status": "unclear", "say": "Hmm, samjhi nahi. Udhaar likhna hai, payment lena hai, ya hisaab dekhna hai?"}
         if not d["name"] and not body.customer_id:
             ask = "Kiske account mein?" if d["intent"] == "CREDIT" else "Kisne diye?"
             if d["pronoun"]:
@@ -442,7 +447,7 @@ def shop_open():
             say += f" Aaj inse vasooli kar sakte hain: {top}."
         due = c.execute("SELECT COUNT(*) FROM notes WHERE done=0 AND (due IS NULL OR due<=?)", (_today_ist().isoformat(),)).fetchone()[0]
         if due:
-            say += f" Aaj ke {due} kaam yaad rakhne hain; 'kya bhool raha hoon' boliye."
+            say += f" Aaj ke {due} kaam bhi yaad dilane hain; poochiye 'aaj kya yaad dilana hai'."
         return {"open": True, "outstanding": out, "top": top, "say": say}
 
 
@@ -503,19 +508,27 @@ def _when(due):
     return {0: " aaj", 1: " kal", 2: " parso"}.get(n, f" {datetime.fromisoformat(due).strftime('%A')} ko" if 0 < n < 7 else f" {due} ko")
 
 
-def _save_note(c, d, text, matches):
+_MONEY_NOTE = ("paise", "paisa", "payment", "udhar", "rupaye", "baki", "hisab", "vasuli", "tagada")
+
+
+def _save_note(c, d, text, matches, item=None):
     """Reminders and missed sales are saved straight away (no money moves, so no confirm step)."""
     cust = matches[0] if matches and matches[0].get("score", 1) >= 0.85 else None
     due = _due_date(text)
+    when = _when(due).strip()
     if d["intent"] == "MISSED":
-        item = P.missed_item(text, d["name"])
+        item = (P.normalize(item) if item else None) or P.missed_item(text, d["name"])
+        if not item:
+            return d | {"status": "missing_item", "customer": cust, "say": "Kaunsa product nahi tha? Main yaad rakh sakti hoon."}
         c.execute("INSERT INTO notes(kind,text,customer_id,item,due,created_at) VALUES('missed',?,?,?,?,?)",
                   (text, cust and cust["id"], item, due, now()))
-        who = cust["name"] if cust else (d["name"] or "grahak").title()
-        say = f"Note kar liya: {who} ne {item or 'kuch'} maanga tha jo nahi tha."
-        return d | {"status": "noted", "customer": cust, "say": say + (f" Main{_when(due)} yaad dila doonga." if due else "")}
+        say = f"Theek hai, {item.title()} ka ek missed-demand note jod diya."
+        return d | {"status": "noted", "customer": cust, "say": say + (f" {when.capitalize()} yaad dila dungi." if due else "")}
     c.execute("INSERT INTO notes(kind,text,customer_id,due,created_at) VALUES('todo',?,?,?,?)", (text, cust and cust["id"], due, now()))
-    return d | {"status": "noted", "customer": cust, "say": f"Yaad rakh liya{_when(due)}: {text.strip().rstrip('.')}."}
+    later = f"{when.capitalize()} reminder de dungi." if due else "Yaad rakh liya, poochne par bata dungi."
+    if cust and cust["balance"] > 0 and any(w in d["normalized"] for w in _MONEY_NOTE):
+        return d | {"status": "noted", "customer": cust, "say": f"Theek hai. {cust['name'].split()[0]} ka ₹{_fmt(cust['balance'])} pending hai. {later}"}
+    return d | {"status": "noted", "customer": cust, "say": f"Theek hai. {later}"}
 
 
 def _missed_report(c):
@@ -531,22 +544,38 @@ def _missed_report(c):
 
 
 def _forgot(c, cs):
-    today = _today_ist().isoformat()
-    out = []
+    """What the shopkeeper should remember now: reminders due up to tomorrow, unmet demand, risky dues. Phrases, best first."""
+    today = _today_ist()
+    upto = (today + timedelta(days=1)).isoformat()
+    out, missed = [], {}
     for r in c.execute("SELECT n.*, cu.name AS cname FROM notes n LEFT JOIN customers cu ON cu.id=n.customer_id "
-                       "WHERE n.done=0 AND (n.due IS NULL OR n.due<=?) ORDER BY n.due IS NULL, n.due, n.id LIMIT 6", (today,)):
-        late = " (der ho gayi)" if r["due"] and r["due"] < today else ""
+                       "WHERE n.done=0 AND (n.due IS NULL OR n.due<=?) ORDER BY n.due IS NULL, n.due, n.id LIMIT 12", (upto,)):
+        tag = "" if not r["due"] else " (der ho gayi)" if r["due"] < today.isoformat() else " (kal)" if r["due"] > today.isoformat() else ""
         if r["kind"] == "missed":
-            out.append(f"{r['cname'] or 'Grahak'} ko {r['item'] or 'maal'} dena tha{late}")
+            missed.setdefault((r["item"] or "kuch").title(), []).append(r["cname"])
+            continue
+        cust = next((x for x in cs if x["id"] == r["customer_id"]), None)
+        if cust and cust["balance"] > 0 and any(w in P.normalize(r["text"]) for w in _MONEY_NOTE):
+            out.append(f"{cust['name'].split()[0]} ka ₹{_fmt(cust['balance'])} payment{tag}")
         else:
-            out.append(f"Aapne kaha tha: {r['text'].strip().rstrip('.')}{late}")
+            out.append(f"{r['text'].strip().rstrip('.?')}{tag}")
+    for item, who in missed.items():
+        named = [w for w in who if w]
+        if len(who) == 1:
+            out.append(f"{named[0] if named else 'ek grahak'} ne {item} maanga tha jo nahi tha")
+        else:
+            out.append(f"{len(who)} grahakon ne {item} maanga jo nahi tha")
     since = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat(timespec="seconds")
     for x in sorted(cs, key=lambda x: -x["balance"]):
-        if x["balance"] >= 1000 and not c.execute("SELECT 1 FROM transactions WHERE customer_id=? AND type='PAYMENT' AND created_at>=?", (x["id"], since)).fetchone():
-            out.append(f"{x['name']} ka {_fmt(x['balance'])} baaki, 30 din se payment nahi")
-        if len(out) >= 8:
+        if len(out) >= 6:
             break
+        if x["balance"] >= 1000 and not c.execute("SELECT 1 FROM transactions WHERE customer_id=? AND type='PAYMENT' AND created_at>=?", (x["id"], since)).fetchone():
+            out.append(f"{x['name'].split()[0]} ka ₹{_fmt(x['balance'])} 30 din se baaki")
     return out
+
+
+def _join(xs):
+    return xs[0] if len(xs) == 1 else ", ".join(xs[:-1]) + ", aur " + xs[-1]
 
 
 @app.get("/api/notes")

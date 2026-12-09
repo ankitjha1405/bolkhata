@@ -3,7 +3,7 @@ export type Tx = { id: number; customer_id: number; customer_name: string; type:
 export type Note = { id: number; kind: 'todo' | 'missed'; text: string; customer_id: number | null; customer_name: string | null; item: string | null; due: string | null; done: number; created_at: string }
 export type Dashboard = { today_credit: number; today_payments: number; total_outstanding: number; customer_count: number; recent: Tx[] }
 export type Preview = {
-  status: 'confirm' | 'new_customer' | 'ambiguous' | 'missing_amount' | 'missing_customer' | 'invalid_amount' | 'unclear' | 'unknown_customer' | 'answer' | 'multi' | 'remind' | 'missing_intent' | 'shop' | 'noted'
+  status: 'confirm' | 'new_customer' | 'ambiguous' | 'missing_amount' | 'missing_customer' | 'invalid_amount' | 'unclear' | 'unknown_customer' | 'answer' | 'multi' | 'remind' | 'missing_intent' | 'shop' | 'noted' | 'missing_item'
   intent: string; name: string | null; amount: number | null; say: string; heard: string; items?: string | null
   customer?: Customer; matches?: Customer[]; new_balance?: number; duplicate?: boolean; risk?: string | null; link?: string; action?: 'open' | 'close'; todo?: string[]
   entries?: { customer: Customer; intent: 'CREDIT' | 'PAYMENT'; amount: number; items: string | null; new_balance: number }[]
@@ -21,7 +21,7 @@ export const api = {
   customer: (id: number) => call<Customer & { transactions: Tx[] }>(`/customers/${id}`),
   createCustomer: (b: { name: string; phone?: string; opening_balance: number }) => call<Customer>('/customers', b),
   transactions: () => call<Tx[]>('/transactions'),
-  preview: (text: string, customer_id?: number, alternatives: string[] = [], last_customer_id?: number) => call<Preview>('/transactions/preview', { text, customer_id, alternatives, last_customer_id }),
+  preview: (text: string, customer_id?: number, alternatives: string[] = [], last_customer_id?: number, item?: string) => call<Preview>('/transactions/preview', { text, customer_id, alternatives, last_customer_id, item }),
   shop: () => call<{ open: boolean; day: { opened_at: string; closed_at: string | null } | null }>('/shop'),
   shopAction: (a: 'open' | 'close') => call<{ open: boolean; say: string }>(`/shop/${a}`, {}),
   save: (b: { customer_id?: number; new_customer_name?: string; type: string; amount: number; description?: string; request_id: string }) =>

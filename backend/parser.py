@@ -183,7 +183,7 @@ _INFINITIVE = re.compile(r"\b(rakhna|karna|bhejna|lana|mangwana|bulana|puchna|de
 MISSED_WORDS = _words(["nahi de paya", "nahi de paaya", "nahi de paye", "nahi diya paya", "nahi tha", "khatam ho gaya", "khatam tha", "stock nahi",
                        "available nahi", "nahi mila", "out of stock", "maal khatam"])
 MISSED_QUERY = _words(["kya maal khatam", "kya kya khatam", "kya nahi tha", "kya maanga", "kaunsa maal", "missed sale", "lost demand", "kya kya maanga"])
-FORGOT_WORDS = _words(["kya bhool raha", "kya bhool rahi", "kuch bhool", "kya pending", "kya baaki kaam", "aaj kya karna", "kya karna hai aaj"])
+FORGOT_WORDS = _words(["yaad dilana tha", "yaad dilana hai kya", "kuch yaad dilana", "kya yaad dilana", "kuch yaad hai", "kya bhool raha", "kya bhool rahi", "kuch bhool", "kya pending", "kya baaki kaam", "aaj kya karna", "kya karna hai aaj"])
 WEEKDAYS = {_short(k): v for k, v in {"somvar": 0, "monday": 0, "mangalvar": 1, "mangal": 1, "tuesday": 1, "budhvar": 2, "budh": 2,
             "wednesday": 2, "guruvar": 3, "brihaspativar": 3, "thursday": 3, "shukravar": 4, "shukra": 4, "friday": 4,
             "shanivar": 5, "shani": 5, "saturday": 5, "ravivar": 6, "itvar": 6, "sunday": 6}.items()}
@@ -324,7 +324,9 @@ def missed_item(t: str, name: str | None):
     t = normalize(t)
     m = re.search(r"\b(nahi|khatam|stock|available|out)\b", t)
     head = t[:m.start()] if m else t
-    ws = [w for w in head.split() if w != name and w not in _STOP and w not in _FILLER and w not in _KEYWORDS and w not in _PARTICLES]
+    generic = set(_words(["samaan", "saman", "maal", "cheez", "chiz", "product", "item", "wo", "woh", "unka", "uska", "unki", "uski"]))
+    ws = [w for w in head.split() if w != name and w not in _STOP and w not in _FILLER and w not in _KEYWORDS and w not in _PARTICLES
+          and w not in generic and w not in _DESCRIBE]
     return " ".join(ws[-2:]) or None
 
 
@@ -340,7 +342,7 @@ def describe(text: str):
     if m and (amt := parse_amount(m.group(2))) is not None:
         return (t[:m.start()] + " " + t[m.end():]).strip(), {"amount": amt}
     m = _DESC_TIME.search(t)
-    if m:
+    if m and re.search(r"\b(jo|wala|wali|wale)\b", m.group(0)):  # "aaj kuch yaad dilana tha" is not a description
         days = {"kal": (1, 1), "aj": (0, 0)}.get(m.group(1), (1, 7))
         return (t[:m.start()] + " " + t[m.end():]).strip(), {"days": days}
     return text, None

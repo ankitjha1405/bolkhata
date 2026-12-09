@@ -16,6 +16,8 @@ const SAMPLES = [
   '850 add karo uske account me',
   'Kal Mohan ko paise dene hain',
   'Aaj Amit ko Maggi nahi de paaya, kal yaad dilana',
+  'Aaj jo uncle aaye the unka samaan nahi tha',
+  'Aaj kuch yaad dilana tha?',
   'kal jo aaye the unko 200 udhaar',
   'jiska 500 baaki hai uska balance kitna hai',
   'dukaan band karo',
@@ -206,10 +208,10 @@ function Assistant({ lang, onSaved, openCustomer }: { lang: Lang; onSaved: () =>
     return false
   }
 
-  const handle = async (text: string, id: number, customerId?: number): Promise<void> => {
+  const handle = async (text: string, id: number, customerId?: number, item?: string): Promise<void> => {
     setHeard(text); setPhase('thinking'); setSaved(null); setLink(null); setTodo(null)
     let p: Preview
-    try { p = await api.preview(text, customerId, lastAlternatives[0] === text ? lastAlternatives : [], lastCustomer.current) } catch (e) {
+    try { p = await api.preview(text, customerId, lastAlternatives[0] === text ? lastAlternatives : [], lastCustomer.current, item) } catch (e) {
       if (!navigator.onLine || e instanceof TypeError) { // network down: keep the sentence, process when back online
         setQueue((q) => [...q, text]); await say('Internet nahi hai. Entry yaad rakh li, net aate hi karenge.'); setPhase('idle'); return
       }
@@ -257,6 +259,7 @@ function Assistant({ lang, onSaved, openCustomer }: { lang: Lang; onSaved: () =>
         } catch (e) { await say(`Kuch entry save nahi hui: ${(e as Error).message}`) }
         break
       }
+      case 'missing_item': { const a = await ask(); if (session.current === id) return handle(text, id, customerId, a); return }
       case 'missing_intent': { const a = await ask(); if (session.current === id) return handle(`${text} ${a}`, id, customerId); return }
       case 'shop': {
         try {
@@ -301,7 +304,7 @@ function Assistant({ lang, onSaved, openCustomer }: { lang: Lang; onSaved: () =>
     if (session.current === id) await handle(t, id)
   }
 
-  const stop = () => { session.current++; answer.current = null; barged.current = ''; listener.current?.stop(); speechSynthesis.cancel(); setPreview(null); setPhase('idle'); setBot('Ruk gaya. Mic dabaiye aur dobara boliye.') }
+  const stop = () => { session.current++; answer.current = null; barged.current = ''; listener.current?.stop(); speechSynthesis.cancel(); setPreview(null); setPhase('idle'); setBot('Ruk gayi. Mic dabaiye aur dobara boliye.') }
   const reply = (s: string) => (answer.current ? answer.current(s) : start(s))
   const busy = phase !== 'idle'
 
@@ -337,13 +340,13 @@ function Assistant({ lang, onSaved, openCustomer }: { lang: Lang; onSaved: () =>
         </button>
         <div className="w-full min-w-0 flex-1 space-y-3">
           <div className="text-sm uppercase tracking-wide text-white/60">
-            {{ idle: 'Tap to speak', speaking: 'BolKhata bol raha hai…', listening: 'Sun raha hoon…', waiting: micOk ? 'Mic dabaiye ya neeche chuniye' : 'Neeche chuniye ya likhiye', thinking: 'Samajh raha hoon…' }[phase]}
+            {{ idle: 'Tap to speak', speaking: 'BolKhata bol rahi hai…', listening: 'Sun rahi hoon…', waiting: micOk ? 'Mic dabaiye ya neeche chuniye' : 'Neeche chuniye ya likhiye', thinking: 'Samajh rahi hoon…' }[phase]}
           </div>
           <p className="text-xl font-semibold leading-snug md:text-2xl" aria-live="polite">{bot}</p>
           {micOk && (
             <label className="flex w-fit cursor-pointer items-center gap-2 rounded-full bg-white/10 px-3 py-1.5 text-sm">
               <input type="checkbox" checked={handsFree} onChange={(e) => setHandsFree(e.target.checked)} className="accent-white" />
-              🙌 Hands-free: bas boliye “Bol Khata…”{handsFree && phase === 'idle' ? ' (sun raha hoon)' : ''}
+              🙌 Hands-free: bas boliye “Bol Khata…”{handsFree && phase === 'idle' ? ' (sun rahi hoon)' : ''}
             </label>
           )}
           {heard && <p className="rounded-xl bg-white/10 px-3 py-2 text-white/90">🗣️ “{heard}”</p>}
