@@ -69,6 +69,8 @@ def init():
           description TEXT, created_at TEXT NOT NULL, request_id TEXT UNIQUE);
         CREATE TABLE IF NOT EXISTS shop_days(id INTEGER PRIMARY KEY, opened_at TEXT NOT NULL, closed_at TEXT,
           open_outstanding REAL NOT NULL, close_outstanding REAL);
+        CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('todo','missed')), text TEXT NOT NULL,
+          customer_id INTEGER REFERENCES customers(id), item TEXT, due TEXT, done INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS aliases(heard TEXT PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id));
         """)
         if c.execute("SELECT COUNT(*) FROM customers").fetchone()[0] == 0:
@@ -227,7 +229,16 @@ def preview(body: PreviewIn):
     with db() as c:
         cs = customers(c)
         text = P.best_guess([body.text, *[a[:500] for a in body.alternatives]], cs)
-        d = P.detect(text) | {"heard": text}
+        rest, desc = P.describe(text) if not body.customer_id else (text, None)
+        d = P.detect(rest) | {"heard": text}
+        if desc:  # "jiska 500 baaki hai" / "kal jo aaye the": find who from the ledger
+            found = _described(c, desc, cs)
+            if not found:
+                return d | {"status": "unknown_customer", "say": "Aisa koi grahak nahi mila. Naam bataiye."}
+            if len(found) > 1:
+                names = ", ".join(m["name"] for m in found[:4])
+                return d | {"status": "ambiguous", "matches": found[:4], "say": f"Kaun se? {names}. Naam boliye ya chuniye."}
+            body.customer_id = found[0]["id"]
         if not body.customer_id and (multi := _multi(c, text, cs, d)):
             return multi
         if not body.customer_id and not d["name"] and d["pronoun"] and body.last_customer_id:
@@ -237,6 +248,14 @@ def preview(body: PreviewIn):
             d["name"] = d["name"] or (matches[0]["name"] if matches else None)
         else:
             matches = _match(c, d["name"], cs)
+        if d["intent"] in ("NOTE", "MISSED"):
+            return _save_note(c, d, text, matches)
+        if d["intent"] == "QUERY_MISSED":
+            return d | {"status": "answer", "say": _missed_report(c)}
+        if d["intent"] == "FORGOT":
+            items = _forgot(c, cs)
+            say = (f"{len(items)} cheezein dhyaan deni hain: " + " ".join(f"{i + 1}. {x}." for i, x in enumerate(items))) if items else "Sab theek hai, abhi kuch pending nahi."
+            return d | {"status": "answer", "items": None, "todo": items, "say": say}
         if d["intent"] in ("OPEN_SHOP", "CLOSE_SHOP"):
             return d | {"status": "shop", "action": "open" if d["intent"] == "OPEN_SHOP" else "close", "say": ""}
         if d["intent"] == "QUERY_TODAY":
@@ -421,6 +440,9 @@ def shop_open():
             say += f" Kal band karte waqt {_fmt(last['close_outstanding'])} tha."
         if (top := _top_dues(cs)):
             say += f" Aaj inse vasooli kar sakte hain: {top}."
+        due = c.execute("SELECT COUNT(*) FROM notes WHERE done=0 AND (due IS NULL OR due<=?)", (_today_ist().isoformat(),)).fetchone()[0]
+        if due:
+            say += f" Aaj ke {due} kaam yaad rakhne hain; 'kya bhool raha hoon' boliye."
         return {"open": True, "outstanding": out, "top": top, "say": say}
 
 
@@ -444,3 +466,101 @@ def shop_close():
             say += f" Sabse zyada baaki: {top}."
         return {"open": False, "credit": cr, "payments": pa, "open_outstanding": day["open_outstanding"],
                 "close_outstanding": out, "top": top, "say": say}
+
+
+def _today_ist():
+    return datetime.now(timezone(timedelta(hours=5, minutes=30))).date()
+
+
+def _described(c, desc, cs):
+    if "amount" in desc:
+        n = desc["amount"]
+        near = [x for x in cs if abs(x["balance"] - n) <= max(1, 0.05 * n)]
+        return near or sorted([x for x in cs if abs(x["balance"] - n) <= 0.2 * n], key=lambda x: abs(x["balance"] - n))
+    a, b = desc["days"]
+    ist = timezone(timedelta(hours=5, minutes=30))
+    day0 = datetime.combine(_today_ist(), datetime.min.time(), ist)
+    lo = (day0 - timedelta(days=b)).astimezone(timezone.utc).isoformat(timespec="seconds")
+    hi = (day0 - timedelta(days=a - 1)).astimezone(timezone.utc).isoformat(timespec="seconds")
+    ids = [r[0] for r in c.execute("SELECT DISTINCT customer_id FROM transactions WHERE created_at>=? AND created_at<?", (lo, hi))]
+    return [x for x in cs if x["id"] in ids]
+
+
+def _due_date(text):
+    d = P.due_in_days(text)
+    if d is None:
+        return None
+    today = _today_ist()
+    if isinstance(d, str):  # weekday name
+        d = (P.WEEKDAYS[d] - today.weekday()) % 7 or 7
+    return (today + timedelta(days=d)).isoformat()
+
+
+def _when(due):
+    if not due:
+        return ""
+    n = (datetime.fromisoformat(due).date() - _today_ist()).days
+    return {0: " aaj", 1: " kal", 2: " parso"}.get(n, f" {datetime.fromisoformat(due).strftime('%A')} ko" if 0 < n < 7 else f" {due} ko")
+
+
+def _save_note(c, d, text, matches):
+    """Reminders and missed sales are saved straight away (no money moves, so no confirm step)."""
+    cust = matches[0] if matches and matches[0].get("score", 1) >= 0.85 else None
+    due = _due_date(text)
+    if d["intent"] == "MISSED":
+        item = P.missed_item(text, d["name"])
+        c.execute("INSERT INTO notes(kind,text,customer_id,item,due,created_at) VALUES('missed',?,?,?,?,?)",
+                  (text, cust and cust["id"], item, due, now()))
+        who = cust["name"] if cust else (d["name"] or "grahak").title()
+        say = f"Note kar liya: {who} ne {item or 'kuch'} maanga tha jo nahi tha."
+        return d | {"status": "noted", "customer": cust, "say": say + (f" Main{_when(due)} yaad dila doonga." if due else "")}
+    c.execute("INSERT INTO notes(kind,text,customer_id,due,created_at) VALUES('todo',?,?,?,?)", (text, cust and cust["id"], due, now()))
+    return d | {"status": "noted", "customer": cust, "say": f"Yaad rakh liya{_when(due)}: {text.strip().rstrip('.')}."}
+
+
+def _missed_report(c):
+    since = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat(timespec="seconds")
+    rows = c.execute("SELECT item, customer_id FROM notes WHERE kind='missed' AND created_at>=?", (since,)).fetchall()
+    if not rows:
+        return "Is hafte koi maal ki kami note nahi hui."
+    counts = {}
+    for r in rows:
+        counts[r["item"] or "kuch aur"] = counts.get(r["item"] or "kuch aur", 0) + 1
+    top = ", ".join(f"{k} {v} baar" for k, v in sorted(counts.items(), key=lambda kv: -kv[1])[:5])
+    return f"Is hafte {len(rows)} baar grahakon ne aisa maal maanga jo nahi tha: {top}. Yeh stock mangwa lijiye."
+
+
+def _forgot(c, cs):
+    today = _today_ist().isoformat()
+    out = []
+    for r in c.execute("SELECT n.*, cu.name AS cname FROM notes n LEFT JOIN customers cu ON cu.id=n.customer_id "
+                       "WHERE n.done=0 AND (n.due IS NULL OR n.due<=?) ORDER BY n.due IS NULL, n.due, n.id LIMIT 6", (today,)):
+        late = " (der ho gayi)" if r["due"] and r["due"] < today else ""
+        if r["kind"] == "missed":
+            out.append(f"{r['cname'] or 'Grahak'} ko {r['item'] or 'maal'} dena tha{late}")
+        else:
+            out.append(f"Aapne kaha tha: {r['text'].strip().rstrip('.')}{late}")
+    since = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat(timespec="seconds")
+    for x in sorted(cs, key=lambda x: -x["balance"]):
+        if x["balance"] >= 1000 and not c.execute("SELECT 1 FROM transactions WHERE customer_id=? AND type='PAYMENT' AND created_at>=?", (x["id"], since)).fetchone():
+            out.append(f"{x['name']} ka {_fmt(x['balance'])} baaki, 30 din se payment nahi")
+        if len(out) >= 8:
+            break
+    return out
+
+
+@app.get("/api/notes")
+def list_notes():
+    with db() as c:
+        rows = c.execute("SELECT n.*, cu.name AS customer_name FROM notes n LEFT JOIN customers cu ON cu.id=n.customer_id "
+                         "ORDER BY n.done, n.due IS NULL, n.due, n.id DESC LIMIT 200").fetchall()
+        return {"notes": [dict(r) for r in rows], "missed_report": _missed_report(c), "forgot": _forgot(c, customers(c))}
+
+
+@app.post("/api/notes/{nid}/done")
+def note_done(nid: int):
+    with db() as c:
+        if not c.execute("SELECT 1 FROM notes WHERE id=?", (nid,)).fetchone():
+            raise HTTPException(404, "Note not found")
+        c.execute("UPDATE notes SET done=1 WHERE id=?", (nid,))
+    return {"ok": True}

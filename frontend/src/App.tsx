@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, rs, when, type Customer, type Dashboard, type Preview, type Tx } from './api'
+import { api, rs, when, type Customer, type Dashboard, type Note, type Preview, type Tx } from './api'
 import { LANGS, canListen, lastAlternatives, listen, speak, wake, type Lang, type Listener } from './voice'
 import * as VP from './voiceprint'
 
-type Page = 'overview' | 'customers' | 'transactions' | 'settings'
+type Page = 'overview' | 'customers' | 'transactions' | 'notes' | 'settings'
 type Phase = 'idle' | 'speaking' | 'listening' | 'waiting' | 'thinking'
 const SAMPLES = [
   'Ramesh ko 250 rupaye ka samaan udhaar diya',
@@ -14,6 +14,10 @@ const SAMPLES = [
   'Sunita ko yaad dilao',
   'aaj ka hisaab batao',
   '850 add karo uske account me',
+  'Kal Mohan ko paise dene hain',
+  'Aaj Amit ko Maggi nahi de paaya, kal yaad dilana',
+  'kal jo aaye the unko 200 udhaar',
+  'jiska 500 baaki hai uska balance kitna hai',
   'dukaan band karo',
   'सुनीता को पांच सौ रुपये उधार दिए',
   'Mohan ka balance kitna hai',
@@ -31,6 +35,7 @@ const I = {
   overview: 'M3 12l9-8 9 8M5 10v10h5v-6h4v6h5V10',
   customers: 'M16 19v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1M9 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm13 9v-1a4 4 0 0 0-3-3.87M16 4.13a3 3 0 0 1 0 5.74',
   transactions: 'M4 6h16M4 12h16M4 18h10',
+  notes: 'M9 11l3 3 8-8M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9',
   settings: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm7.4-3a7.4 7.4 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14.5 3h-4l-.4 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6a7.4 7.4 0 0 0 0 2.4l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2l.4 2.6h4l.4-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2Z',
   up: 'M12 19V5m-6 6 6-6 6 6', down: 'M12 5v14m6-6-6 6-6-6', wallet: 'M3 7h15a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V7Zm0 0 2-3h11M16 14h.01', users: 'M16 19v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1M9 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z',
 }
@@ -50,7 +55,7 @@ export default function App() {
   useEffect(refresh, [refresh])
   useEffect(() => store.set('lang', lang), [lang])
 
-  const nav: [Page, string][] = [['overview', 'Overview'], ['customers', 'Customers'], ['transactions', 'Transactions'], ['settings', 'Settings']]
+  const nav: [Page, string][] = [['overview', 'Overview'], ['customers', 'Customers'], ['transactions', 'Transactions'], ['notes', 'Yaad'], ['settings', 'Settings']]
   const go = (p: Page) => { setPage(p); setOpenCustomer(null) }
   return (
     <div className="min-h-screen md:flex">
@@ -77,9 +82,10 @@ export default function App() {
           ? <CustomerDetail id={openCustomer} tick={tick} back={() => setOpenCustomer(null)} />
           : <Customers tick={tick} open={setOpenCustomer} onCreated={refresh} />)}
         {page === 'transactions' && <Transactions tick={tick} />}
+        {page === 'notes' && <Notes tick={tick} onChange={refresh} />}
         {page === 'settings' && <Settings lang={lang} setLang={setLang} />}
       </main>
-      <nav className="md:hidden fixed bottom-0 inset-x-0 grid grid-cols-4 border-t border-black/10 bg-white">
+      <nav className="md:hidden fixed bottom-0 inset-x-0 grid grid-cols-5 border-t border-black/10 bg-white">
         {nav.map(([p, l]) => (
           <button key={p} onClick={() => go(p)} className={`flex flex-col items-center gap-0.5 py-2 text-xs font-medium ${page === p ? 'text-brand' : 'text-slate-400'}`}><Icon d={I[p]} />{l}</button>
         ))}
@@ -146,6 +152,7 @@ function Assistant({ lang, onSaved, openCustomer }: { lang: Lang; onSaved: () =>
   const [saved, setSaved] = useState<Customer | null>(null)
   const [micOk, setMicOk] = useState(canListen)
   const [typed, setTyped] = useState('')
+  const [todo, setTodo] = useState<string[] | null>(null)
   const [link, setLink] = useState<{ href: string; label: string } | null>(null) // WhatsApp reminder / receipt
   const [handsFree, setHandsFree] = useState(store.get('handsFree') === '1')
   const [queue, setQueue] = useState<string[]>(() => { try { return JSON.parse(store.get('offlineQueue') || '[]') } catch { return [] } })
@@ -200,7 +207,7 @@ function Assistant({ lang, onSaved, openCustomer }: { lang: Lang; onSaved: () =>
   }
 
   const handle = async (text: string, id: number, customerId?: number): Promise<void> => {
-    setHeard(text); setPhase('thinking'); setSaved(null); setLink(null)
+    setHeard(text); setPhase('thinking'); setSaved(null); setLink(null); setTodo(null)
     let p: Preview
     try { p = await api.preview(text, customerId, lastAlternatives[0] === text ? lastAlternatives : [], lastCustomer.current) } catch (e) {
       if (!navigator.onLine || e instanceof TypeError) { // network down: keep the sentence, process when back online
@@ -210,6 +217,8 @@ function Assistant({ lang, onSaved, openCustomer }: { lang: Lang; onSaved: () =>
     }
     if (session.current !== id) return
     text = p.heard; setHeard(text)
+    if (p.todo) setTodo(p.todo)
+    if (p.status === 'noted') onSaved()
     if (p.customer) lastCustomer.current = p.customer.id
     setPreview(p)
     if (p.say) await say(p.say)
@@ -308,6 +317,7 @@ function Assistant({ lang, onSaved, openCustomer }: { lang: Lang; onSaved: () =>
       {shopOpen !== null && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white/10 px-4 py-2">
           <span className="font-medium">{shopOpen ? '🟢 Dukaan khuli hai' : '🔴 Dukaan band hai'}{VP.loadProfile() ? ' · 🔒 Voice lock on' : ''}</span>
+          <button disabled={busy} onClick={() => start('kya bhool raha hoon')} className="rounded-xl bg-white/20 px-3 py-1.5 text-sm font-semibold disabled:opacity-50">🤔 Kya bhool raha hoon?</button>
           <button disabled={busy} onClick={() => start(shopOpen ? 'dukaan band karo' : 'dukaan kholo')}
             className="rounded-xl bg-white px-3 py-1.5 text-sm font-semibold text-brand disabled:opacity-50">
             {shopOpen ? 'Dukaan band karein + hisaab' : 'Dukaan kholein'}
@@ -381,6 +391,9 @@ function Assistant({ lang, onSaved, openCustomer }: { lang: Lang; onSaved: () =>
                 <button onClick={() => reply('nahi')} className="rounded-xl bg-black/5 py-3 text-lg font-semibold">✕ Nahi</button>
               </div>
             </div>
+          )}
+          {todo && todo.length > 0 && (
+            <ol className="list-decimal space-y-1 rounded-2xl bg-white p-4 pl-9 text-ink">{todo.map((x, i) => <li key={i}>{x}</li>)}</ol>
           )}
           {link && <a href={link.href} target="_blank" rel="noreferrer" className="block w-full rounded-2xl bg-[#25D366] px-4 py-3 text-center font-semibold text-white">{link.label}</a>}
           {queue.length > 0 && (
@@ -574,5 +587,42 @@ function VoiceLock({ lang }: { lang: Lang }) {
       {msg && <p className="rounded-xl bg-brand-soft px-3 py-2 text-sm">{msg}</p>}
       <p className="text-xs text-slate-500">Sirf is phone/browser par save hota hai. Yeh halka check hai: shor mein kabhi galat mana kar sakta hai, aur recording se dhokha ho sakta hai. Screen ke buttons aur typing lock se bahar hain (phone maalik ke paas hai).</p>
     </section>
+  )
+}
+
+function Notes({ tick, onChange }: { tick: number; onChange: () => void }) {
+  const [d, setD] = useState<{ notes: Note[]; missed_report: string; forgot: string[] } | null>(null)
+  const load = useCallback(() => { api.notes().then(setD) }, [])
+  useEffect(load, [load, tick])
+  if (!d) return <p>Loading…</p>
+  const open = d.notes.filter((n) => !n.done)
+  const day = (iso: string | null) => (iso ? new Date(iso + 'T00:00').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' }) : 'Kabhi bhi')
+  return (
+    <div className="space-y-4">
+      <h1 className="text-2xl font-bold">Yaad 🧠</h1>
+      <section className="card p-4">
+        <h2 className="mb-2 font-semibold">🤔 Kya bhool raha hoon?</h2>
+        {d.forgot.length ? <ol className="list-decimal space-y-1 pl-5">{d.forgot.map((x, i) => <li key={i}>{x}</li>)}</ol> : <p className="text-slate-500">Sab theek hai, kuch pending nahi.</p>}
+      </section>
+      <section className="card p-4">
+        <h2 className="mb-1 font-semibold">📦 Maal khatam: kya maanga gaya</h2>
+        <p className="text-slate-700">{d.missed_report}</p>
+      </section>
+      <section className="card p-4">
+        <h2 className="font-semibold">Reminders ({open.length})</h2>
+        <ul className="divide-y divide-black/5">
+          {open.map((n) => (
+            <li key={n.id} className="flex items-center justify-between gap-3 py-3">
+              <div className="min-w-0">
+                <div className="font-medium">{n.kind === 'missed' ? `📦 ${n.customer_name ?? 'Grahak'} ne ${n.item ?? 'maal'} maanga` : n.text}</div>
+                <div className="text-sm text-slate-500">{day(n.due)}{n.customer_name && n.kind === 'todo' ? ` · ${n.customer_name}` : ''}</div>
+              </div>
+              <button onClick={() => api.noteDone(n.id).then(() => { load(); onChange() })} className="shrink-0 rounded-xl bg-brand-soft px-3 py-1.5 text-sm font-semibold text-brand">✓ Ho gaya</button>
+            </li>
+          ))}
+        </ul>
+        {!open.length && <p className="py-6 text-center text-slate-500">Koi reminder nahi. Boliye: “Kal Mohan ko paise dene hain”</p>}
+      </section>
+    </div>
   )
 }

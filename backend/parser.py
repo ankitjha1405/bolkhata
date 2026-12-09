@@ -72,10 +72,12 @@ NO = _words(["nahi", "nahin", "nai", "na", "no", "cancel", "mat", "galat", "ruko
 _STOP = set(_words(["ko", "ne", "se", "ka", "ki", "ke", "pe", "par", "ji", "bhai", "rupaye", "rupay", "rupee", "rupees", "rs", "ru",
                     "aaj", "maine", "mujhe", "mera", "meri", "naam", "sabka", "sab", "aur", "abhi", "kal",
                     "account", "khaate", "me", "mein", "main", "mai", "karo", "kar", "do", "dijiye", "please", "plz", "wala", "wale", "dukan", "dukaan", "shop"]))
+_DESCRIBE = set(_words(["woh", "wo", "vo", "jo", "jiska", "jinka", "jiske", "jinke", "jisko", "wala", "wali", "wale", "aaye", "aayi",
+                         "aaya", "the", "thi", "tha", "pichle", "hafte", "kal", "parso", "subah", "shaam", "uncle", "aunty", "customer", "grahak"]))
 PRONOUNS = set(_words(["uske", "usko", "uska", "uski", "unke", "unko", "unka", "iske", "isko", "iska", "wahi", "usi", "unhi", "same"]))
 _HONORIFIC = set(_words(["ji", "jee", "bhai", "bhaiya", "didi", "aunty", "uncle", "sahab", "seth"]))
 _PARTICLES = ("ko", "ne", "se", "ka", "ki", "ke", "pe", "par")
-_STOP |= PRONOUNS
+_STOP |= PRONOUNS | _DESCRIBE | set(_words(["kya", "is", "hoon", "hun", "call", "phone", "supplier", "wala"]))
 _KEYWORDS = {w for ws in (PAYMENT_WORDS, CREDIT_WORDS, QUERY_WORDS) for p in ws for w in p.split()}
 
 
@@ -172,7 +174,21 @@ def parse_name(t: str):
 
 OPEN_WORDS = _words(["dukaan khol", "dukaan kholo", "dukaan khul", "shop open", "open shop", "open the shop", "din shuru", "dukan chalu"])
 CLOSE_WORDS = _words(["dukaan band", "shop band", "shop close", "close shop", "close the shop", "din khatam", "aaj ke liye band"])
-REMIND_WORDS = _words(["yaad dila", "yaad dilao", "yaad dilana", "remind", "reminder", "tagada", "message bhejo", "whatsapp"])
+REMIND_WORDS = _words(["yaad dilao", "remind karo", "reminder bhejo", "tagada", "message bhejo", "whatsapp"])
+# "yaad dila dena" = remember for ME later (a reminder), unlike "yaad dilao" = message the customer now
+NOTE_WORDS = _words(["yaad dilana", "yaad dila dena", "yaad dilaana", "yaad rakhna", "yaad rakho", "bhool na jana", "bhulna mat", "note karo",
+                     "note kar lo", "remind me", "reminder lagao", "reminder set"])
+_TODO = re.compile(r"\b(dene|dena|lene|lena|karna|karne|rakhna|rakhne|bhejna|bhejne|lana|lane|mangwana|milna)\s+(hai|hain|he|h)\b")
+_INFINITIVE = re.compile(r"\b(rakhna|karna|bhejna|lana|mangwana|bulana|puchna|dekhna|chukana|dena|lena)\b")  # "samaan alag rakhna" = a to-do
+MISSED_WORDS = _words(["nahi de paya", "nahi de paaya", "nahi de paye", "nahi diya paya", "nahi tha", "khatam ho gaya", "khatam tha", "stock nahi",
+                       "available nahi", "nahi mila", "out of stock", "maal khatam"])
+MISSED_QUERY = _words(["kya maal khatam", "kya kya khatam", "kya nahi tha", "kya maanga", "kaunsa maal", "missed sale", "lost demand", "kya kya maanga"])
+FORGOT_WORDS = _words(["kya bhool raha", "kya bhool rahi", "kuch bhool", "kya pending", "kya baaki kaam", "aaj kya karna", "kya karna hai aaj"])
+WEEKDAYS = {_short(k): v for k, v in {"somvar": 0, "monday": 0, "mangalvar": 1, "mangal": 1, "tuesday": 1, "budhvar": 2, "budh": 2,
+            "wednesday": 2, "guruvar": 3, "brihaspativar": 3, "thursday": 3, "shukravar": 4, "shukra": 4, "friday": 4,
+            "shanivar": 5, "shani": 5, "saturday": 5, "ravivar": 6, "itvar": 6, "sunday": 6}.items()}
+_STOP |= set(WEEKDAYS)
+_KEYWORDS |= set(WEEKDAYS)
 TODAY_WORDS = _words(["aaj ka hisaab", "aaj ka total", "aaj ka summary", "din ka hisaab", "aaj kitna", "summary", "aaj ki report"])
 ITEMS_WORDS = _words(["kya kya", "kya liya", "kya kharida", "kya samaan", "kya saman"])
 _CORRECTION = re.compile(r"\b(nahi nahi|nahin nahin|nai nai|no no|matlab|sorry|galti se|i mean|nahi balki)\b")
@@ -182,7 +198,15 @@ _FILLER = set(_words(["diya", "diye", "di", "de", "do", "dena", "kiya", "kiye", 
 
 def _core(t: str) -> dict:
     amount, name = parse_amount(t), parse_name(t)
-    if _has(t, OPEN_WORDS):
+    if _has(t, FORGOT_WORDS):
+        intent = "FORGOT"
+    elif _has(t, MISSED_QUERY):
+        intent = "QUERY_MISSED"
+    elif _has(t, MISSED_WORDS):
+        intent = "MISSED"
+    elif _has(t, NOTE_WORDS) or _TODO.search(t) or (amount is None and _INFINITIVE.search(t)):
+        intent = "NOTE"
+    elif _has(t, OPEN_WORDS):
         intent = "OPEN_SHOP"
     elif _has(t, CLOSE_WORDS):
         intent = "CLOSE_SHOP"
@@ -276,3 +300,47 @@ def best_guess(texts: list[str], customers: list[dict]) -> str:
         d = detect(t)
         return (d["intent"] != "UNKNOWN") * 2 + (d["amount"] is not None) + (bool(d["name"]) and bool(match_customers(d["name"], customers))) * 2
     return max(texts, key=score)  # max returns the first of equal scores
+
+
+def due_in_days(t: str):
+    """Days from today a note is due: kal=1, parso=2, weekday names=next one, agle hafte=7; None if no date said."""
+    ws = normalize(t).split()
+    if "parso" in ws:
+        return 2
+    if "kal" in ws or "tomorrow" in ws:
+        return 1
+    if "aaj" in ws or "today" in ws or "abhi" in ws:
+        return 0
+    if "agle" in ws and ("hafte" in ws or "week" in ws):
+        return 7
+    for w in ws:
+        if w in WEEKDAYS:
+            return w  # resolved against today's weekday by the caller
+    return None
+
+
+def missed_item(t: str, name: str | None):
+    """'aj amit ko maggi nahi de paya kal yad dilana' -> 'maggi': words before the 'nahi/khatam' phrase, minus name and filler."""
+    t = normalize(t)
+    m = re.search(r"\b(nahi|khatam|stock|available|out)\b", t)
+    head = t[:m.start()] if m else t
+    ws = [w for w in head.split() if w != name and w not in _STOP and w not in _FILLER and w not in _KEYWORDS and w not in _PARTICLES]
+    return " ".join(ws[-2:]) or None
+
+
+# "jiska 500 baaki hai" / "kal jo uncle aaye the" / "pichle hafte wala": who, described instead of named
+_DESC_AMT = re.compile(r"\b(jiska|jinka|jiske|jinke|jisk[ae])\s+(.+?)\s+(?:rupaye\s+|rs\s+)?(baki|udhar|bakaya)\b(?:\s+(?:hai|he|tha|h))?")
+_DESC_TIME = re.compile(r"\b(kal|pichle hafte|pichhle hafte|last week|aj)\b(?:\s+\S+){0,4}?\s+(the|thi|tha|wala|wali|wale|aye|ayi|aya)\b")
+
+
+def describe(text: str):
+    """-> (rest_of_sentence, {"amount": N} | {"days": (from_days_ago, to_days_ago)} | None)."""
+    t = normalize(text)
+    m = _DESC_AMT.search(t)
+    if m and (amt := parse_amount(m.group(2))) is not None:
+        return (t[:m.start()] + " " + t[m.end():]).strip(), {"amount": amt}
+    m = _DESC_TIME.search(t)
+    if m:
+        days = {"kal": (1, 1), "aj": (0, 0)}.get(m.group(1), (1, 7))
+        return (t[:m.start()] + " " + t[m.end():]).strip(), {"days": days}
+    return text, None

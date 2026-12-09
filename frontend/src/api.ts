@@ -1,10 +1,11 @@
 export type Customer = { id: number; name: string; phone: string | null; opening_balance: number; balance: number; created_at: string; last_activity: string | null; score?: number }
 export type Tx = { id: number; customer_id: number; customer_name: string; type: 'CREDIT' | 'PAYMENT'; amount: number; description: string | null; created_at: string }
+export type Note = { id: number; kind: 'todo' | 'missed'; text: string; customer_id: number | null; customer_name: string | null; item: string | null; due: string | null; done: number; created_at: string }
 export type Dashboard = { today_credit: number; today_payments: number; total_outstanding: number; customer_count: number; recent: Tx[] }
 export type Preview = {
-  status: 'confirm' | 'new_customer' | 'ambiguous' | 'missing_amount' | 'missing_customer' | 'invalid_amount' | 'unclear' | 'unknown_customer' | 'answer' | 'multi' | 'remind' | 'missing_intent' | 'shop'
+  status: 'confirm' | 'new_customer' | 'ambiguous' | 'missing_amount' | 'missing_customer' | 'invalid_amount' | 'unclear' | 'unknown_customer' | 'answer' | 'multi' | 'remind' | 'missing_intent' | 'shop' | 'noted'
   intent: string; name: string | null; amount: number | null; say: string; heard: string; items?: string | null
-  customer?: Customer; matches?: Customer[]; new_balance?: number; duplicate?: boolean; risk?: string | null; link?: string; action?: 'open' | 'close'
+  customer?: Customer; matches?: Customer[]; new_balance?: number; duplicate?: boolean; risk?: string | null; link?: string; action?: 'open' | 'close'; todo?: string[]
   entries?: { customer: Customer; intent: 'CREDIT' | 'PAYMENT'; amount: number; items: string | null; new_balance: number }[]
 }
 
@@ -27,6 +28,8 @@ export const api = {
     call<{ customer: Customer; say: string; receipt_link: string }>('/transactions', b),
   alias: (heard: string, customer_id: number) => call('/aliases', { heard, customer_id }),
   remind: (id: number) => call<{ link: string }>(`/customers/${id}/remind`),
+  notes: () => call<{ notes: Note[]; missed_report: string; forgot: string[] }>('/notes'),
+  noteDone: (id: number) => call(`/notes/${id}/done`, {}),
   yesno: (text: string) => call<{ answer: 'yes' | 'no' | null }>('/yesno', { text }),
 }
 
