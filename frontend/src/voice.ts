@@ -43,18 +43,25 @@ export async function speak(text: string, lang: Lang): Promise<void> {
 
 export type Listener = { stop: () => void }
 
+/** Chrome's other guesses for the last thing heard (best first). The backend picks the one that names a real customer + amount. */
+export let lastAlternatives: string[] = []
+
 /** Listen once. onPartial gets live text; resolves with final text ('' if nothing heard). Rejects with 'not-allowed' if mic denied. */
 export function listen(lang: Lang, onPartial: (t: string) => void, handle: (l: Listener) => void): Promise<string> {
   return new Promise((resolve, reject) => {
     const r = new SR()
     r.lang = LANGS[lang].stt
     r.interimResults = true
-    r.maxAlternatives = 1
+    r.maxAlternatives = 5
     let final = ''
+    lastAlternatives = []
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     r.onresult = (e: any) => {
-      const t = Array.from(e.results as ArrayLike<{ 0: { transcript: string } }>).map((x) => x[0].transcript).join(' ')
+      const res = Array.from(e.results as ArrayLike<ArrayLike<{ transcript: string }>>)
+      const t = res.map((x) => x[0].transcript).join(' ')
       final = t
+      // guess k = each segment's k-th alternative (falls back to its best)
+      lastAlternatives = [...new Set(Array.from({ length: 5 }, (_, k) => res.map((x) => (x[k] ?? x[0]).transcript).join(' ').trim()))]
       onPartial(t)
     }
     // eslint-disable-next-line @typescript-eslint/no-explicit-any

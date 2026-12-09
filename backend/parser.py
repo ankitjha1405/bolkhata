@@ -37,47 +37,93 @@ def translit(text: str) -> str:
     return re.sub(r"(?<=[a-z]{2}[^aeiou\s])a\b", "", s)
 
 
-_NUM = {"ek": 1, "do": 2, "teen": 3, "tin": 3, "char": 4, "chaar": 4, "paanch": 5, "panch": 5, "chhah": 6, "chhe": 6, "che": 6,
-        "saat": 7, "sat": 7, "aath": 8, "nau": 9, "das": 10, "bees": 20, "bis": 20, "pachaas": 50, "pachas": 50,
-        "dedh": 1.5, "dhaai": 2.5, "dhai": 2.5, "dhaee": 2.5}
-_MULT = {"sau": 100, "so": 100, "hazaar": 1000, "hazar": 1000, "hajaar": 1000, "hajar": 1000, "lakh": 100000}
+def _short(s: str) -> str:
+    """Collapse long vowels so speech-to-text spelling variants agree: 'liyaa'->'liya', 'jee'->'ji', 'udhaar'->'udhar'."""
+    for a, b in (("aa", "a"), ("ee", "i"), ("oo", "u")):
+        s = s.replace(a, b)
+    return s
 
-PAYMENT_WORDS = ["wapas", "vapas", "jama", "chukaya", "chukaye", "chuka", "lautaya", "lautaye", "bhugtan", "payment", "paid", "pay",
-                 "mila", "mile", "mil gaya", "mil gaye", "received", "repay", "jamaa", "lauta", "lautaa"]
-CREDIT_WORDS = ["udhaar", "udhar", "udaar", "credit", "khata", "khaate", "khate", "likh", "baaki", "baki", "samaan", "saman", "liya", "le gaya", "le gaye"]
-QUERY_WORDS = ["kitna", "kitne", "balance", "baaki hai", "baki hai", "bataao", "batao", "total", "kul", "how much"]
-YES = ["haan", "han", "ha", "haa", "ji", "yes", "theek", "thik", "sahi", "kar do", "jod do", "okay", "ok", "bilkul", "confirm"]
-NO = ["nahi", "nahin", "nai", "na", "no", "cancel", "mat", "galat", "ruko", "radd"]
-_STOP = {"ko", "ne", "se", "ka", "ki", "ke", "ji", "bhai", "rupaye", "rupay", "rupees", "rs", "ru", "aaj", "maine", "mujhe", "mera", "meri", "naam"}
-_HONORIFIC = {"ji", "bhai", "bhaiya", "didi", "aunty", "uncle", "sahab"}
-_PARTICLES = ("ko", "ne", "se", "ka", "ki", "ke")
+
+def _words(ws):
+    return [_short(w) for w in ws]
+
+
+_NUM = {_short(k): v for k, v in {
+    "ek": 1, "do": 2, "teen": 3, "char": 4, "paanch": 5, "chhah": 6, "chhe": 6, "che": 6, "saat": 7, "aath": 8, "nau": 9, "das": 10,
+    "gyarah": 11, "barah": 12, "baarah": 12, "terah": 13, "chaudah": 14, "pandrah": 15, "solah": 16, "satrah": 17, "atharah": 18,
+    "unnis": 19, "bees": 20, "pachees": 25, "pachchees": 25, "pachchis": 25, "tees": 30, "chalees": 40, "chalis": 40,
+    "pachaas": 50, "pachpan": 55, "saath": 60, "sattar": 70, "pachattar": 75, "assi": 80, "nabbe": 90,
+    "dedh": 1.5, "dhaai": 2.5, "dhaee": 2.5, "dhai": 2.5, "sava": 1.25, "sawa": 1.25,
+    "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
+    "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90,
+}.items()}
+_MULT = {_short(k): v for k, v in {"sau": 100, "so": 100, "hundred": 100, "hazaar": 1000, "hajaar": 1000, "thousand": 1000,
+                                   "k": 1000, "lakh": 100000, "lac": 100000}.items()}
+_LONE_MULT = {"sau", "hazar", "hajar", "hundred", "thousand", "lakh"}  # may start an amount alone ("sau rupaye")
+
+PAYMENT_WORDS = _words(["wapas", "vapas", "jama", "chukaya", "chukaye", "chuka", "chukta", "lautaya", "lautaye", "lauta", "bhugtan",
+                        "payment", "paid", "pay", "mila", "mile", "mil gaya", "mil gaye", "received", "repay",
+                        "aaya", "aaye", "aa gaya", "aa gaye", "bheja", "bheje", "bhej diya", "gpay", "phonepe", "paytm", "upi", "online"])
+CREDIT_WORDS = _words(["udhaar", "udaar", "credit", "khata", "khaate", "khate", "likh", "likho", "likha", "naam", "daal", "baaki",
+                       "samaan", "maal", "liya", "le gaya", "le gaye", "le gayi"])
+QUERY_WORDS = _words(["kitna", "kitne", "balance", "baaki hai", "bataao", "hisaab", "total", "kul", "how much"])
+YES = _words(["haan", "han", "ha", "ji", "yes", "theek", "sahi", "kar do", "jod do", "okay", "ok", "bilkul", "confirm"])
+NO = _words(["nahi", "nahin", "nai", "na", "no", "cancel", "mat", "galat", "ruko", "radd"])
+_STOP = set(_words(["ko", "ne", "se", "ka", "ki", "ke", "pe", "par", "ji", "bhai", "rupaye", "rupay", "rupee", "rupees", "rs", "ru",
+                    "aaj", "maine", "mujhe", "mera", "meri", "naam", "sabka", "sab", "aur", "abhi", "kal"]))
+_HONORIFIC = set(_words(["ji", "jee", "bhai", "bhaiya", "didi", "aunty", "uncle", "sahab", "seth"]))
+_PARTICLES = ("ko", "ne", "se", "ka", "ki", "ke", "pe", "par")
+_KEYWORDS = {w for ws in (PAYMENT_WORDS, CREDIT_WORDS, QUERY_WORDS) for p in ws for w in p.split()}
 
 
 def normalize(text: str) -> str:
     t = translit(text.strip())
-    t = t.replace("₹", " ").replace(",", "")
+    t = t.replace("₹", " ").replace(",", "").replace("/-", " ")
+    t = re.sub(r"(\d)k\b", r"\1 k", t)  # "2k" -> "2 k"
     t = re.sub(r"[^\w\s.]", " ", t)
-    return re.sub(r"\s+", " ", t).strip()
+    t = re.sub(r"(?<!\d)\.|\.(?!\d)", " ", t)  # keep decimal points only
+    return _short(re.sub(r"\s+", " ", t).strip())
 
 
 def _has(t: str, words) -> bool:
     return any(re.search(rf"\b{re.escape(w)}\b", t) for w in words)
 
 
+def _num(w):
+    return float(w) if re.fullmatch(r"\d+(?:\.\d+)?", w) else _NUM.get(w)
+
+
 def parse_amount(t: str):
-    m = re.search(r"(\d+(?:\.\d+)?)\s*(sau|so|hazaar|hazar|hajaar|hajar|lakh|k)?\b", t)
-    if m:
-        n = float(m.group(1)) * ({"k": 1000} | _MULT).get(m.group(2) or "", 1)
-        return n
-    total, cur, seen = 0.0, 0.0, False
-    for w in t.split():
-        if w in _NUM:
-            cur += _NUM[w]; seen = True
-        elif w in _MULT and seen:
-            cur = (cur or 1) * _MULT[w]
-            if _MULT[w] >= 1000:
-                total += cur; cur = 0
-    return (total + cur) if seen else None
+    """First contiguous run of number words/digits: 'do hazar panch sau'=2500, '2 hazar 500'=2500, 'two fifty'=250."""
+    ws = t.split()
+    total = cur = 0.0
+    started = False
+    for i, w in enumerate(ws):
+        n, m = _num(w), _MULT.get(w)
+        nxt = ws[i + 1] if i + 1 < len(ws) else ""
+        if w == "do" and not (nxt in _MULT or (_num(nxt) or 0) >= 10):
+            n = None  # "de do" / "likh do", not the number two
+        if w in ("so", "k") and not started:
+            m = None
+        if n is not None:
+            if started and 0 < cur < 10 and cur == int(cur) and 10 <= n < 100 and total == 0:
+                cur = cur * 100 + n  # "two fifty" / "do pachas" = 250
+            else:
+                cur += n
+            started = True
+        elif m is not None and (started or w in _LONE_MULT):
+            cur = (cur or 1) * m
+            if m >= 1000:
+                total += cur
+                cur = 0
+            started = True
+        elif started:
+            break
+    return (total + cur) if started else None
+
+
+def _is_name(w: str) -> bool:
+    return not (_num(w) is not None or w in _MULT or w in _STOP or w in _KEYWORDS or w in _HONORIFIC or len(w) < 2)
 
 
 def parse_name(t: str):
@@ -87,10 +133,10 @@ def parse_name(t: str):
             j = i - 1
             while j > 0 and words[j] in _HONORIFIC:  # "Sharma ji ko"
                 j -= 1
-            cand = words[j]
-            if not cand.replace(".", "").isdigit() and cand not in _STOP and cand not in _MULT and cand not in _NUM:
-                return cand
-    return None
+            if _is_name(words[j]):
+                return words[j]
+    # no particle before a name ("Ramesh 500 ka saman le gaya"): first word that is not a number or keyword
+    return next((w for w in words if _is_name(w)), None)
 
 
 def detect(text: str) -> dict:
@@ -103,7 +149,7 @@ def detect(text: str) -> dict:
         intent = "PAYMENT"
     elif _has(t, CREDIT_WORDS) or re.search(r"\bko\b", t):
         intent = "CREDIT"  # "Suresh ko 250 diye" = we gave to customer
-    elif re.search(r"\bne\b.*\b(diy|diye|de)", t):
+    elif re.search(r"\b(ne|se)\b.*\b(diy|diye|de|di)", t):
         intent = "PAYMENT"  # "Ramesh ne 100 diye" = customer paid us
     else:
         intent = "UNKNOWN"
@@ -138,3 +184,11 @@ def match_customers(name: str, customers: list[dict]) -> list[dict]:
             scored.append((s, c))
     scored.sort(key=lambda x: -x[0])
     return [c | {"score": round(s, 2)} for s, c in scored]
+
+
+def best_guess(texts: list[str], customers: list[dict]) -> str:
+    """Pick the speech-to-text guess that makes most sense: known intent, an amount, a name we know. Ties keep the earlier (likelier) one."""
+    def score(t):
+        d = detect(t)
+        return (d["intent"] != "UNKNOWN") * 2 + (d["amount"] is not None) + (bool(d["name"]) and bool(match_customers(d["name"], customers))) * 2
+    return max(texts, key=score)  # max returns the first of equal scores

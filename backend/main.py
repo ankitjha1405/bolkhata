@@ -159,6 +159,7 @@ def get_customer(cid: int):
 class PreviewIn(BaseModel):
     text: str = Field(max_length=500)
     customer_id: int | None = None  # set when the user already picked from a list
+    alternatives: list[str] = Field(default_factory=list, max_length=5)  # other speech-to-text guesses, best first
 
 
 def _fmt(n):
@@ -168,9 +169,10 @@ def _fmt(n):
 @app.post("/api/transactions/preview")
 def preview(body: PreviewIn):
     """Parse speech, validate, and return what WOULD be saved. Never writes."""
-    d = P.detect(body.text)
     with db() as c:
         cs = customers(c)
+        text = P.best_guess([body.text, *[a[:500] for a in body.alternatives]], cs)
+        d = P.detect(text) | {"heard": text}
         if body.customer_id:
             matches = [x for x in cs if x["id"] == body.customer_id]
         else:

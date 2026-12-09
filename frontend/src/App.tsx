@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, rs, when, type Customer, type Dashboard, type Preview, type Tx } from './api'
-import { LANGS, canListen, listen, speak, type Lang, type Listener } from './voice'
+import { LANGS, canListen, lastAlternatives, listen, speak, type Lang, type Listener } from './voice'
 
 type Page = 'overview' | 'customers' | 'transactions' | 'settings'
 type Phase = 'idle' | 'speaking' | 'listening' | 'waiting' | 'thinking'
@@ -166,8 +166,9 @@ function Assistant({ lang, onSaved, openCustomer }: { lang: Lang; onSaved: () =>
   const handle = async (text: string, id: number, customerId?: number): Promise<void> => {
     setHeard(text); setPhase('thinking'); setSaved(null)
     let p: Preview
-    try { p = await api.preview(text, customerId) } catch (e) { setBot(`Error: ${(e as Error).message}`); setPhase('idle'); return }
+    try { p = await api.preview(text, customerId, lastAlternatives[0] === text ? lastAlternatives : []) } catch (e) { setBot(`Error: ${(e as Error).message}`); setPhase('idle'); return }
     if (session.current !== id) return
+    text = p.heard; setHeard(text)
     setPreview(p)
     await say(p.say)
     if (session.current !== id) return

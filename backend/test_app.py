@@ -13,7 +13,7 @@ def test_parser():
     d = P.detect("Suresh ne 100 rupaye wapas diye")
     assert (d["intent"], d["name"], d["amount"]) == ("PAYMENT", "suresh", 100)
     d = P.detect("सुनीता ने पांच सौ रुपये जमा किए")
-    assert (d["intent"], d["name"], d["amount"]) == ("PAYMENT", "suneetaa", 500), d
+    assert (d["intent"], d["name"], d["amount"]) == ("PAYMENT", "sunita", 500), d
     assert P.match_customers(d["name"], [{"id": 1, "name": "Sunita Devi"}, {"id": 2, "name": "Suresh"}])[0]["id"] == 1
     assert P.detect("Mohan ko dedh hazaar udhaar")["amount"] == 1500
     assert P.detect("Maine Suresh ko 250 diye the")["intent"] == "CREDIT"
