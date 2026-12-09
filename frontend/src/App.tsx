@@ -3,7 +3,7 @@ import { api, rs, when, type Customer, type Dashboard, type Note, type Preview, 
 import { LANGS, canListen, lastAlternatives, lastUnclear, listen, speak, wake, type Lang, type Listener } from './voice'
 import * as VP from './voiceprint'
 
-type Page = 'overview' | 'customers' | 'transactions' | 'notes' | 'settings'
+type Page = 'talk' | 'overview' | 'customers' | 'transactions' | 'notes' | 'settings'
 type Phase = 'idle' | 'speaking' | 'listening' | 'waiting' | 'thinking'
 const SAMPLES = [
   'Ramesh ko 250 rupaye ka samaan udhaar diya',
@@ -34,6 +34,7 @@ const ownerSaid = (t: string) => VP.isOwner(t.trim().split(/\s+/).length >= 3)
 const store = { get: (k: string) => { try { return localStorage.getItem(k) } catch { return null } }, set: (k: string, v: string) => { try { localStorage.setItem(k, v) } catch { /* private mode */ } } }
 
 const I = {
+  talk: 'M12 15a3 3 0 0 0 3-3V5a3 3 0 1 0-6 0v7a3 3 0 0 0 3 3Zm6-3a6 6 0 0 1-12 0m6 6v3',
   overview: 'M3 12l9-8 9 8M5 10v10h5v-6h4v6h5V10',
   customers: 'M16 19v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1M9 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm13 9v-1a4 4 0 0 0-3-3.87M16 4.13a3 3 0 0 1 0 5.74',
   transactions: 'M4 6h16M4 12h16M4 18h10',
@@ -53,13 +54,17 @@ export default function App() {
   const [dash, setDash] = useState<Dashboard | null>(null)
   const [openCustomer, setOpenCustomer] = useState<number | null>(null)
   const [tick, setTick] = useState(0) // bump to refetch lists
+  const [talkTick, setTalkTick] = useState(0) // bump = open Talk and start listening
   const [err, setErr] = useState('')
   const refresh = useCallback(() => { api.dashboard().then(setDash).catch((e) => setErr(e.message)); setTick((t) => t + 1) }, [])
   useEffect(refresh, [refresh])
   useEffect(() => store.set('lang', lang), [lang])
 
-  const nav: [Page, string][] = [['overview', 'Overview'], ['customers', 'Customers'], ['transactions', 'Transactions'], ['notes', 'Yaad'], ['settings', 'Settings']]
+  const nav: [Page, string][] = [['talk', 'Talk'], ['overview', 'Overview'], ['customers', 'Customers'], ['transactions', 'Transactions'], ['notes', 'Yaad'], ['settings', 'Settings']]
   const go = (p: Page) => { setPage(p); setOpenCustomer(null) }
+  const talk = () => { go('talk'); setTalkTick((t) => t + 1) }
+  // mobile bar: Talk sits raised in the middle; Settings moves to the header gear
+  const mobileNav: Page[] = ['overview', 'customers', 'talk', 'transactions', 'notes']
   return (
     <div className="min-h-screen md:flex">
       <aside className="hidden md:flex sticky top-0 h-screen w-64 shrink-0 flex-col gap-1 border-r border-blue-100 bg-white p-5 text-slate-500">
@@ -73,13 +78,15 @@ export default function App() {
       </aside>
       <main className="min-w-0 flex-1 px-4 pb-28 pt-4 md:px-8 md:pb-10 md:pt-8 max-w-6xl">
         <header className="mb-6 flex items-end justify-between gap-4">
-          <div className="md:hidden"><Logo /></div>
+          <div className="flex w-full items-center justify-between md:hidden"><Logo />
+            <button onClick={() => go('settings')} aria-label="Settings" className={`mb-6 rounded-xl p-2 ${page === 'settings' ? 'bg-brand-soft text-brand' : 'text-slate-500'}`}><Icon d={I.settings} className="size-6" /></button></div>
           <div className="hidden md:block">
             <div className="text-sm text-slate-500">{new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })}</div>
             <h1 className="text-3xl font-bold tracking-tight">Namaste, Dukaandaar ji 🙏</h1>
           </div>
         </header>
         {err && <div className="mb-4 rounded-xl bg-red-50 p-3 text-red-800">Server se connect nahi ho paaya: {err}. Backend chal raha hai? <button className="underline" onClick={() => { setErr(''); refresh() }}>Retry</button></div>}
+        {page === 'talk' && <Overview talkOnly talkTick={talkTick} dash={dash} lang={lang} onSaved={refresh} openCustomer={(id) => { setPage('customers'); setOpenCustomer(id) }} />}
         {page === 'overview' && <Overview dash={dash} lang={lang} onSaved={refresh} openCustomer={(id) => { setPage('customers'); setOpenCustomer(id) }} />}
         {page === 'customers' && (openCustomer
           ? <CustomerDetail id={openCustomer} tick={tick} back={() => setOpenCustomer(null)} />
@@ -88,11 +95,14 @@ export default function App() {
         {page === 'notes' && <Notes tick={tick} onChange={refresh} />}
         {page === 'settings' && <Settings lang={lang} setLang={setLang} />}
       </main>
-      <nav className="md:hidden fixed bottom-0 inset-x-0 grid grid-cols-5 border-t border-blue-100 bg-white">
-        {nav.map(([p, l]) => (
-          <button key={p} onClick={() => go(p)} className={`flex flex-col items-center gap-0.5 py-2 text-xs font-medium ${page === p ? 'text-brand' : 'text-slate-400'}`}><Icon d={I[p]} />{l}</button>
-        ))}
+      <nav className="md:hidden fixed bottom-0 inset-x-0 grid grid-cols-5 border-t border-blue-100 bg-white pb-[env(safe-area-inset-bottom)]">
+        {mobileNav.map((p) => p === 'talk'
+          ? <button key={p} onClick={talk} aria-label="Talk" className="-mt-7 flex flex-col items-center gap-0.5 text-xs font-semibold text-brand">
+              <span className="grid size-16 place-items-center rounded-full bg-gradient-to-br from-[#8cc0ff] to-brand text-white shadow-lg shadow-blue-400/40 ring-4 ring-white"><Icon d={I.talk} className="size-7" /></span>Talk</button>
+          : <button key={p} onClick={() => go(p)} className={`flex flex-col items-center gap-0.5 py-2 text-xs font-medium ${page === p ? 'text-brand' : 'text-slate-400'}`}><Icon d={I[p]} />{nav.find((n) => n[0] === p)![1]}</button>)}
       </nav>
+      <button onClick={talk} aria-label="Talk to BolKhata" className="fixed bottom-8 right-8 z-20 hidden size-16 place-items-center rounded-full bg-gradient-to-br from-[#8cc0ff] to-brand text-white shadow-xl shadow-blue-400/40 transition hover:scale-105 md:grid">
+        <Icon d={I.talk} className="size-7" /></button>
     </div>
   )
 }
@@ -129,7 +139,7 @@ function TxRow({ t, showName = true }: { t: Tx; showName?: boolean }) {
   )
 }
 
-function Overview({ dash, lang, onSaved, openCustomer }: { dash: Dashboard | null; lang: Lang; onSaved: () => void; openCustomer: (id: number) => void }) {
+function Overview({ dash, lang, onSaved, openCustomer, talkOnly = false, talkTick = 0 }: { dash: Dashboard | null; lang: Lang; onSaved: () => void; openCustomer: (id: number) => void; talkOnly?: boolean; talkTick?: number }) {
   const [shopOpen, setShopOpen] = useState<boolean | null>(null)
   useEffect(() => { api.shop().then((r) => setShopOpen(r.open)).catch(() => {}) }, [])
   const [opening, setOpening] = useState(false)
@@ -152,23 +162,23 @@ function Overview({ dash, lang, onSaved, openCustomer }: { dash: Dashboard | nul
       </div>
     </div>
     <div inert={closed} className={`space-y-6 transition duration-1000 ${closed ? 'opacity-40 saturate-50 blur-[1px]' : ''}`}>
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      {!talkOnly && <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat icon={I.up} label="Aaj ka udhaar" value={dash ? rs(dash.today_credit) : '…'} tone="due" />
         <Stat icon={I.down} label="Aaj mila" value={dash ? rs(dash.today_payments) : '…'} tone="got" />
         <Stat icon={I.wallet} label="Kul baaki udhaar" value={dash ? rs(dash.total_outstanding) : '…'} tone="due" />
         <Stat icon={I.users} label="Grahak" value={dash ? String(dash.customer_count) : '…'} />
-      </div>
-      <Assistant lang={lang} onSaved={onSaved} openCustomer={openCustomer} shopOpen={shopOpen} setShopOpen={setShopOpen} />
-      <section className="card p-4 md:p-6">
+      </div>}
+      <Assistant lang={lang} onSaved={onSaved} openCustomer={openCustomer} shopOpen={shopOpen} setShopOpen={setShopOpen} startTick={closed ? 0 : talkTick} />
+      {!talkOnly && <section className="card p-4 md:p-6">
         <h2 className="text-lg font-semibold">Recent activity</h2>
         <ul className="divide-y divide-black/5">{dash?.recent.map((t) => <TxRow key={t.id} t={t} />)}</ul>
-      </section>
+      </section>}
     </div>
     </div>
   )
 }
 
-function Assistant({ lang, onSaved, openCustomer, shopOpen, setShopOpen }: { lang: Lang; onSaved: () => void; openCustomer: (id: number) => void; shopOpen: boolean | null; setShopOpen: (o: boolean) => void }) {
+function Assistant({ lang, onSaved, openCustomer, shopOpen, setShopOpen, startTick = 0 }: { lang: Lang; onSaved: () => void; openCustomer: (id: number) => void; shopOpen: boolean | null; setShopOpen: (o: boolean) => void; startTick?: number }) {
   const [phase, setPhase] = useState<Phase>('idle')
   const [bot, setBot] = useState('Mic dabaiye aur boliye — jaise "Ramesh ko 250 rupaye udhaar diya".')
   const [heard, setHeard] = useState('')
@@ -328,6 +338,8 @@ function Assistant({ lang, onSaved, openCustomer, shopOpen, setShopOpen }: { lan
   const stop = () => { session.current++; answer.current = null; barged.current = ''; listener.current?.stop(); speechSynthesis.cancel(); setPreview(null); setPhase('idle'); setBot('Ruk gayi. Mic dabaiye aur dobara boliye.') }
   const reply = (s: string) => (answer.current ? answer.current(s) : start(s))
   const busy = phase !== 'idle'
+
+  useEffect(() => { if (startTick && phase === 'idle') void start() }, [startTick]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Hands-free: while idle, say "Bol Khata" (optionally followed by the entry) to start
   useEffect(() => {
