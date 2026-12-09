@@ -51,7 +51,7 @@ const tagOf = (credit: boolean) => credit
 const initials = (n: string) => n.split(' ').map((w) => w[0]).slice(0, 2).join('').toUpperCase()
 const time = (iso: string) => when(iso).split(', ').pop()!
 
-const NAV: [Page, string, string][] = [['overview', 'Home', 'Aaj ki dukaan'], ['talk', 'Bolo', 'Bolke entry'], ['customers', 'Khata', 'Grahak'], ['transactions', 'Hisab', 'Saari entries'], ['notes', 'Yaad', 'Memory'], ['settings', 'Profile', 'Settings']]
+const NAV: [Page, string, string][] = [['overview', 'Home', 'Aaj ki dukaan'], ['customers', 'Khata', 'Grahak'], ['talk', 'Bolo', 'Bolke entry'], ['transactions', 'Hisab', 'Saari entries'], ['settings', 'Profile', 'Settings']]
 
 export default function App() {
   const [page, setPage] = useState<Page>('overview')
@@ -84,10 +84,9 @@ export default function App() {
     <div className="relative min-h-screen md:grid md:grid-cols-[240px_minmax(0,1fr)]">
       <aside className="sticky top-0 hidden h-screen flex-col gap-6 border-r border-line px-4 py-6 md:flex">
         <Logo className="px-2 py-1 text-2xl" />
-        <button onClick={talk} className="btn-red"><Icon n="talk" />Bolke entry karo</button>
         <nav className="flex flex-col gap-1">
-          {NAV.map(([p, l]) => (
-            <button key={p} onClick={() => (p === 'talk' ? talk() : go(p))} aria-current={page === p ? 'page' : undefined}
+          {NAV.filter(([p]) => p !== 'talk').map(([p, l]) => (
+            <button key={p} onClick={() => go(p)} aria-current={page === p ? 'page' : undefined}
               className={`flex h-11 items-center gap-3 rounded-xl px-3 font-display text-[15px] font-semibold ${page === p ? 'bg-navy text-white' : 'text-navy hover:bg-mist'}`}>
               <Icon n={p} />{l}
             </button>
@@ -110,23 +109,21 @@ export default function App() {
           </div>
           <div className="hidden flex-none items-center gap-3 md:flex">
             <div className="whitespace-nowrap rounded bg-mist px-2 py-1.5 font-display text-xs font-extrabold tracking-[0.1em] text-navy">{today}</div>
-            {page !== 'talk' && <button onClick={talk} className="flex h-11 items-center gap-2 rounded-xl bg-navy px-[18px] font-display text-[15px] font-bold text-white shadow-[0_6px_16px_rgba(32,44,67,0.22)]"><Icon n="talk" />Bolo</button>}
           </div>
         </header>
         <div className="flex-1 px-4 pb-28 pt-6 md:p-8">
           {err && <div className="mb-4 rounded-xl border border-due bg-due-soft p-3 text-ink">Server se connect nahi ho paaya: {err}. Backend chal raha hai? <button className="font-semibold underline" onClick={() => { setErr(''); refresh() }}>Retry</button></div>}
           {page === 'talk' && <Assistant lang={lang} onSaved={refresh} openCustomer={openCust} shopOpen={shopOpen} setShopOpen={setShopOpen} startTick={closed ? 0 : talkTick} />}
-          {page === 'overview' && <Overview dash={dash} seeAll={() => go('transactions')} />}
+          {page === 'overview' && <div className="flex flex-col gap-8"><Overview dash={dash} seeAll={() => go('transactions')} /><Notes tick={tick} onChange={refresh} /></div>}
           {page === 'customers' && (openCustomer
             ? <CustomerDetail id={openCustomer} tick={tick} back={() => setOpenCustomer(null)} />
             : <Customers tick={tick} open={setOpenCustomer} onCreated={refresh} total={dash?.total_outstanding} />)}
           {page === 'transactions' && <Transactions tick={tick} />}
-          {page === 'notes' && <Notes tick={tick} onChange={refresh} />}
           {page === 'settings' && <Settings lang={lang} setLang={setLang} shopOpen={shopOpen} busy={shopBusy} onClose={() => shop('close')} />}
         </div>
       </main>
 
-      <nav className="fixed inset-x-0 bottom-0 z-10 grid grid-cols-6 border-t border-line bg-paper pb-[env(safe-area-inset-bottom)] md:hidden">
+      <nav className="fixed inset-x-0 bottom-0 z-10 grid grid-cols-5 border-t border-line bg-paper pb-[env(safe-area-inset-bottom)] md:hidden">
         {NAV.map(([p, l]) => (
           <button key={p} onClick={() => (p === 'talk' ? talk() : go(p))} className={`flex flex-col items-center gap-0.5 py-2 font-display text-[11px] font-bold ${page === p ? 'text-due' : 'text-muted'}`}>
             <Icon n={p} className="size-5" />{l}
@@ -134,11 +131,15 @@ export default function App() {
         ))}
       </nav>
 
-      {/* Closed shop: everything else is locked until the shutter goes up */}
+      {/* web: Bolo lives in a floating mic button */}
+      {page !== 'talk' && <button onClick={talk} aria-label="Bolo: voice entry" className="fixed bottom-8 right-8 z-20 hidden size-16 place-items-center rounded-full bg-due text-white shadow-[0_6px_16px_rgba(32,44,67,0.3)] transition hover:scale-105 hover:bg-due-dark md:grid"><Icon n="talk" className="size-7" /></button>}
+
+      {/* Closed shop = rolling shutter: rolls down on close, rolls up (bottom to top) on open */}
       <div aria-hidden={!closed} inert={!closed}
-        className={`fixed inset-0 z-30 flex flex-col bg-navy px-6 py-8 text-white transition-opacity duration-[260ms] ease-[cubic-bezier(0.2,0,0,1)] md:px-12 ${closed ? 'opacity-100' : 'pointer-events-none opacity-0'}`}>
+        className={`shutter fixed inset-0 z-30 flex flex-col px-6 py-8 text-white transition-transform duration-[1400ms] ease-[cubic-bezier(0.65,0,0.35,1)] md:px-12 ${closed ? 'translate-y-0' : 'pointer-events-none -translate-y-full'}`}>
+        <span className="shutter-bar" aria-hidden />
         <Logo className="text-2xl" light />
-        <div className="flex max-w-[760px] flex-1 flex-col items-start justify-center gap-6">
+        <div className="flex max-w-[760px] flex-1 flex-col items-start justify-center gap-6 self-start rounded-xl bg-navy/90 p-6 md:my-auto md:max-h-fit md:p-10">
           <div className="rounded bg-gold px-2.5 py-1.5 font-display text-[13px] font-extrabold tracking-[0.12em] text-navy">BAND</div>
           <h2 className="font-display text-6xl font-black leading-[0.92] tracking-[-0.05em] md:text-[104px]">Dukaan band hai.</h2>
           <p className="text-[19px] leading-relaxed text-mist">Shutter uthaiye. Aapka khata taiyaar hai.</p>

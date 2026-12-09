@@ -28,3 +28,12 @@ button:focus-visible, input:focus-visible, a:focus-visible { outline: 3px solid 
 .btn-red { @apply flex h-11 items-center justify-center gap-2 rounded-xl bg-due px-5 font-display text-[15px] font-bold text-white hover:bg-due-dark disabled:opacity-50; }
 .btn-line { @apply flex h-11 items-center justify-center gap-2 rounded-xl border-2 border-navy px-5 font-display text-[15px] font-bold text-navy hover:bg-mist disabled:opacity-50; }
 .chip { @apply h-10 rounded-full border-2 px-4 font-display text-sm font-bold; }
+/* Roller shutter: horizontal steel slats with a grip bar at the bottom edge */
+.shutter {
+  background:
+    repeating-linear-gradient(180deg, #9aa1a8 0px, #c9ced2 6px, #e4e7e9 12px, #b3b9be 20px, #7d848b 23px, #5f666d 24px),
+    #9aa1a8;
+}
+.shutter-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 28px; background: linear-gradient(180deg, #6b7279, #3f454b); border-top: 2px solid #2b3035; }
+.shutter-bar::after { content: ""; position: absolute; left: 50%; top: 8px; width: 120px; height: 8px; margin-left: -60px; border-radius: 4px; background: #23272b; }
+@media (prefers-reduced-motion: reduce) { .shutter { transition-duration: 1ms !important; } }
