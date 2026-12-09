@@ -17,6 +17,8 @@ const SAMPLES = [
   'Kamla ko 90 rupaye udhaar',
   'kul udhaar kitna hai',
 ]
+let greeted = false // full greeting once per page load; after that just a short "Hmm?"
+const NUDGE = 'Kya aap kuch entry karna chahte hain? Bataiye.'
 const store = { get: (k: string) => { try { return localStorage.getItem(k) } catch { return null } }, set: (k: string, v: string) => { try { localStorage.setItem(k, v) } catch { /* private mode */ } } }
 
 const I = {
@@ -147,19 +149,26 @@ function Assistant({ lang, onSaved, openCustomer }: { lang: Lang; onSaved: () =>
   const listener = useRef<Listener | null>(null)
   const session = useRef(0)
 
-  const say = async (text: string) => { setBot(text); setPhase('speaking'); await speak(text, lang) }
+  const barged = useRef('') // what the user said while BolKhata was talking; becomes the next answer
+  const say = async (text: string) => {
+    setBot(text); setPhase('speaking')
+    const t = await speak(text, lang, micOk ? (partial) => { setPhase('listening'); setHeard(partial) } : undefined)
+    if (t) barged.current = t
+  }
 
-  const hear = useCallback(() => {
+  const hear = useCallback((silenceMs = 0, onSilence?: () => void) => {
     setPhase('listening'); setHeard('')
-    listen(lang, setHeard, (l) => (listener.current = l))
-      .then((t) => (t ? answer.current?.(t) : setPhase('waiting')))
+    listen(lang, setHeard, (l) => (listener.current = l), silenceMs)
+      .then((t) => (t ? answer.current?.(t) : onSilence ? onSilence() : setPhase('waiting')))
       .catch((e) => { if (e.message === 'not-allowed') setMicOk(false); setPhase('waiting') })
   }, [lang])
 
-  /** Wait for the next user reply: voice, a button, or typing — whichever comes first. */
-  const ask = (useMic = micOk) => new Promise<string>((resolve) => {
+  /** Wait for the next user reply: voice, a button, or typing — whichever comes first.
+   *  silenceMs: if nobody talks in time, run onSilence (e.g. a nudge) instead of just waiting. */
+  const ask = (useMic = micOk, silenceMs = 0, onSilence?: () => void) => new Promise<string>((resolve) => {
     answer.current = (s) => { answer.current = null; listener.current?.stop(); setHeard(s); setPhase('thinking'); resolve(s) }
-    if (useMic) hear(); else setPhase('waiting')
+    if (barged.current) { const b = barged.current; barged.current = ''; return answer.current(b) } // user already answered over us
+    if (useMic) hear(silenceMs, onSilence); else setPhase('waiting')
   })
 
   const yesNo = async (id: number): Promise<boolean | null> => {
@@ -235,20 +244,28 @@ function Assistant({ lang, onSaved, openCustomer }: { lang: Lang; onSaved: () =>
       case 'unclear': case 'invalid_amount': { const a = await ask(); if (session.current === id) return handle(a, id) ; return }
       default: if (p.customer && p.status === 'answer') setSaved(p.customer)
     }
-    if (session.current === id) setPhase('idle')
+    if (session.current !== id) return
+    if (barged.current) { const b = barged.current; barged.current = ''; return handle(b, id) }
+    setPhase('idle')
   }
 
   const start = async (first?: string) => {
     const id = ++session.current
     setPreview(null); setSaved(null)
     if (first) return handle(first, id)
-    await say('Namaste! Aaj kya entry karni hai?')
+    await say(greeted ? 'Hmm?' : 'Namaste! Aaj kya entry karni hai?')
+    greeted = true
     if (session.current !== id) return
-    const t = await ask()
+    const t = await ask(micOk, 5000, async () => { // 5 s of silence: nudge once, then keep listening
+      if (session.current !== id) return
+      await say(NUDGE)
+      if (session.current !== id || !answer.current) return
+      if (barged.current) { const b = barged.current; barged.current = ''; answer.current(b) } else hear()
+    })
     if (session.current === id) await handle(t, id)
   }
 
-  const stop = () => { session.current++; answer.current = null; listener.current?.stop(); speechSynthesis.cancel(); setPreview(null); setPhase('idle'); setBot('Ruk gaya. Mic dabaiye aur dobara boliye.') }
+  const stop = () => { session.current++; answer.current = null; barged.current = ''; listener.current?.stop(); speechSynthesis.cancel(); setPreview(null); setPhase('idle'); setBot('Ruk gaya. Mic dabaiye aur dobara boliye.') }
   const reply = (s: string) => (answer.current ? answer.current(s) : start(s))
   const busy = phase !== 'idle'
 

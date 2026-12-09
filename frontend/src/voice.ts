@@ -25,19 +25,60 @@ function pickVoice(vs: SpeechSynthesisVoice[], tag: string) {
     ?? vs.find((v) => v.lang.replace('_', '-') === 'en-IN')
 }
 
-export async function speak(text: string, lang: Lang): Promise<void> {
+// Consonant skeleton of a word, same for Latin and Devanagari ("aaj"/"आज" -> "j"), to tell our own echo from the user.
+const DEV: Record<string, string> = {}
+for (const [chars, latin] of [['कखक़ख़', 'k'], ['गघग़', 'g'], ['चछ', 'k'], ['जझज़', 'j'], ['टठतथ', 't'], ['डढदध', 'd'], ['ड़ढ़र', 'r'],
+  ['णन', 'n'], ['पफफ़', 'p'], ['बभ', 'b'], ['म', 'm'], ['य', 'y'], ['ल', 'l'], ['व', 'v'], ['शषस', 's'], ['ह', 'h']] as const)
+  for (const ch of chars) DEV[ch] = latin
+DEV['ं'] = DEV['ँ'] = 'n' // nasal mark, like the n in "entry"
+const LAT: Record<string, string> = { c: 'k', q: 'k', w: 'v', z: 'j', x: 's', f: 'p' }
+const skel = (w: string) => Array.from(w.toLowerCase())
+  .map((ch) => DEV[ch] ?? (/[bcdfghjklmnpqrstvwxyz]/.test(ch) ? LAT[ch] ?? ch : '')).join('')
+  .replace(/h/g, '').replace(/y$/, '').replace(/(.)\1+/g, '$1') // h is often dropped/added, final y is a vowel, doubles -> one
+const words = (t: string) => t.split(/[^\p{L}\p{M}\p{N}]+/u).map(skel).filter(Boolean)
+
+/** True if what the mic heard is mostly our own TTS coming back through the speakers. */
+export function isEcho(heard: string, spoken: string) {
+  const h = words(heard), sp = new Set(words(spoken))
+  return h.length > 0 && h.filter((w) => sp.has(w)).length / h.length >= 0.6
+}
+
+/** Speak; if `barge` is given, listen meanwhile and cut the voice the moment the user talks (not our echo).
+ *  Resolves with what the user said over it ('' if nobody interrupted). */
+export async function speak(text: string, lang: Lang, barge?: (partial: string) => void): Promise<string> {
   const voices = await voicesReady
-  return new Promise((done) => {
+  return new Promise((resolve) => {
+    let finished = false
+    const done = (t = '') => { if (!finished) { finished = true; resolve(t) } }
     if (!('speechSynthesis' in window)) return done()
     speechSynthesis.cancel()
+    let r: any = null // eslint-disable-line @typescript-eslint/no-explicit-any
+    let user = ''
+    let interrupted = false
+    if (barge && SR) {
+      r = new SR()
+      r.lang = LANGS[lang].stt
+      r.interimResults = true
+      r.onresult = (e: any) => { // eslint-disable-line @typescript-eslint/no-explicit-any
+        const t = Array.from(e.results as ArrayLike<{ 0: { transcript: string } }>).map((x) => x[0].transcript).join(' ').trim()
+        if (!interrupted && isEcho(t, text)) return
+        if (!interrupted) { interrupted = true; speechSynthesis.cancel() } // user is talking: stop speaking now
+        user = t
+        barge(t)
+      }
+      r.onerror = () => {}
+      r.onend = () => { if (interrupted) done(user) } // wait for the user's full sentence
+      try { r.start() } catch { r = null }
+    }
+    const finish = () => { if (!interrupted) { try { r?.abort() } catch { /* not started */ } done() } }
     const u = new SpeechSynthesisUtterance(text)
     u.lang = LANGS[lang].tts
     const v = pickVoice(voices, u.lang)
     if (v) { u.voice = v; u.lang = v.lang }
     u.rate = 1
-    u.onend = u.onerror = () => done()
+    u.onend = u.onerror = finish
     speechSynthesis.speak(u)
-    setTimeout(done, 12000) // some Chrome builds never fire onend
+    setTimeout(finish, 12000) // some Chrome builds never fire onend
   })
 }
 
@@ -47,7 +88,7 @@ export type Listener = { stop: () => void }
 export let lastAlternatives: string[] = []
 
 /** Listen once. onPartial gets live text; resolves with final text ('' if nothing heard). Rejects with 'not-allowed' if mic denied. */
-export function listen(lang: Lang, onPartial: (t: string) => void, handle: (l: Listener) => void): Promise<string> {
+export function listen(lang: Lang, onPartial: (t: string) => void, handle: (l: Listener) => void, silenceMs = 0): Promise<string> {
   return new Promise((resolve, reject) => {
     const r = new SR()
     r.lang = LANGS[lang].stt
@@ -55,11 +96,14 @@ export function listen(lang: Lang, onPartial: (t: string) => void, handle: (l: L
     r.maxAlternatives = 5
     let final = ''
     lastAlternatives = []
+    // nobody speaks within silenceMs -> stop and resolve ''
+    const quiet = silenceMs ? setTimeout(() => { if (!final) r.stop() }, silenceMs) : undefined
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     r.onresult = (e: any) => {
       const res = Array.from(e.results as ArrayLike<ArrayLike<{ transcript: string }>>)
       const t = res.map((x) => x[0].transcript).join(' ')
       final = t
+      clearTimeout(quiet)
       // guess k = each segment's k-th alternative (falls back to its best)
       lastAlternatives = [...new Set(Array.from({ length: 5 }, (_, k) => res.map((x) => (x[k] ?? x[0]).transcript).join(' ').trim()))]
       onPartial(t)
