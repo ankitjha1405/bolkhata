@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, rs, when, type Customer, type Dashboard, type Note, type Preview, type Tx } from './api'
-import { LANGS, canListen, lastAlternatives, listen, speak, wake, type Lang, type Listener } from './voice'
+import { LANGS, canListen, lastAlternatives, lastUnclear, listen, speak, wake, type Lang, type Listener } from './voice'
 import * as VP from './voiceprint'
 
 type Page = 'overview' | 'customers' | 'transactions' | 'notes' | 'settings'
@@ -178,6 +178,7 @@ function Assistant({ lang, onSaved, openCustomer }: { lang: Lang; onSaved: () =>
     setPhase('listening'); setHeard('')
     listen(lang, setHeard, (l) => (listener.current = l), silenceMs)
       .then(async (t) => {
+        if (!t && lastUnclear) { setBot('Saaf sunai nahi diya, shor bahut hai. Dobara boliye.'); await speak('Saaf sunai nahi diya. Dobara boliye.', lang); return hear(silenceMs, onSilence) }
         if (!t) return onSilence ? onSilence() : setPhase('waiting')
         if (!ownerSaid(t)) { await speak(NOT_OWNER, lang); setBot(NOT_OWNER); return hear(silenceMs, onSilence) }
         answer.current?.(t)

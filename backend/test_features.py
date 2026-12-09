@@ -108,3 +108,10 @@ def test_memory_conversation():
     assert r["status"] == "noted" and "missed-demand note" in r["say"], r
     r = pv("Aaj kuch yaad dilana tha?")
     assert r["intent"] == "FORGOT" and "Mohan ka ₹" in r["say"] and "Maggi" in r["say"], r
+
+
+def test_off_topic_is_not_a_reminder():
+    r = pv("kya Tumhen kam kar sakti ho kya tum mere liye ek chai order kar sakti ho chai order karna hai chai")
+    assert r["status"] == "unclear" and r["say"].startswith("Yeh main nahi kar sakti"), r
+    assert pv("Sharma ji ka samaan alag rakhna")["status"] == "noted"   # customer named -> still a reminder
+    assert pv("Kal gas cylinder book karna hai")["status"] == "noted"   # time said -> still a reminder

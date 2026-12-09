@@ -253,6 +253,8 @@ def preview(body: PreviewIn):
             d["name"] = d["name"] or (matches[0]["name"] if matches else None)
         else:
             matches = _match(c, d["name"], cs)
+        if d["intent"] == "NOTE" and not (P.has_note_words(text) or P.due_in_days(text) is not None or matches):
+            d["intent"] = "UNKNOWN"  # "chai order karna hai": a 'karna hai' with no time, no customer, no 'yaad' is not a shop reminder
         if d["intent"] in ("NOTE", "MISSED"):
             return _save_note(c, d, text, matches, body.item)
         if d["intent"] == "QUERY_MISSED":
@@ -291,6 +293,8 @@ def preview(body: PreviewIn):
             if d["amount"] is not None or matches:  # we got part of it: ask only for what is missing
                 what = f"{who} ke {_fmt(d['amount'])} rupaye" if d["name"] and d["amount"] is not None else (who if d["name"] else f"{_fmt(d['amount'])} rupaye")
                 return d | {"status": "missing_intent", "say": f"{what}: udhaar likhna hai ya payment mila hai?"}
+            if len(d["normalized"].split()) >= 4:  # a real request, just not something BolKhata does
+                return d | {"status": "unclear", "say": "Yeh main nahi kar sakti. Main udhaar, payment, hisaab aur yaad dilane mein madad karti hoon. Kya entry karni hai?"}
             return d | {"status": "unclear", "say": "Hmm, samjhi nahi. Udhaar likhna hai, payment lena hai, ya hisaab dekhna hai?"}
         if not d["name"] and not body.customer_id:
             ask = "Kiske account mein?" if d["intent"] == "CREDIT" else "Kisne diye?"

@@ -90,6 +90,9 @@ export type Listener = { stop: () => void }
 
 /** Chrome's other guesses for the last thing heard (best first). The backend picks the one that names a real customer + amount. */
 export let lastAlternatives: string[] = []
+/** true when the last listen heard something but Chrome was unsure (background chatter, TV): we drop it and ask again. */
+export let lastUnclear = false
+const MIN_CONFIDENCE = 0.35 // Chrome reports 0..1 per final result; 0 means "not reported" and is accepted
 
 /** Listen once. onPartial gets live text; resolves with final text ('' if nothing heard). Rejects with 'not-allowed' if mic denied. */
 export function listen(lang: Lang, onPartial: (t: string) => void, handle: (l: Listener) => void, silenceMs = 0): Promise<string> {
@@ -99,14 +102,17 @@ export function listen(lang: Lang, onPartial: (t: string) => void, handle: (l: L
     r.interimResults = true
     r.maxAlternatives = 5
     let final = ''
+    let conf: number[] = []
     lastAlternatives = []
+    lastUnclear = false
     const measure = VP.loadProfile() ? VP.capture() : () => null // owner voice lock: measure this utterance
     VP.last.print = null
     // nobody speaks within silenceMs -> stop and resolve ''
     const quiet = silenceMs ? setTimeout(() => { if (!final) r.stop() }, silenceMs) : undefined
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     r.onresult = (e: any) => {
-      const res = Array.from(e.results as ArrayLike<ArrayLike<{ transcript: string }>>)
+      const res = Array.from(e.results as ArrayLike<ArrayLike<{ transcript: string; confidence: number }> & { isFinal: boolean }>)
+      conf = res.filter((x) => x.isFinal && x[0].confidence > 0).map((x) => x[0].confidence)
       const t = res.map((x) => x[0].transcript).join(' ')
       final = t
       clearTimeout(quiet)
@@ -116,7 +122,12 @@ export function listen(lang: Lang, onPartial: (t: string) => void, handle: (l: L
     }
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     r.onerror = (e: any) => (e.error === 'not-allowed' || e.error === 'service-not-allowed' ? reject(new Error('not-allowed')) : e.error === 'no-speech' ? resolve('') : reject(new Error(e.error)))
-    r.onend = () => { VP.last.print = measure(); resolve(final.trim()) }
+    r.onend = () => {
+      VP.last.print = measure()
+      const avg = conf.length ? conf.reduce((a, b) => a + b, 0) / conf.length : 1
+      if (final.trim() && avg < MIN_CONFIDENCE) { lastUnclear = true; return resolve('') }
+      resolve(final.trim())
+    }
     r.start()
     handle({ stop: () => r.stop() })
   })

@@ -143,7 +143,9 @@ def _runs(t: str):
 def _money_run(t: str):
     """The run that is the rupee amount: not a quantity ('2 kilo'); '... rupaye/ka' wins; else the largest."""
     ws = t.split()
-    runs = [r for r in _runs(t) if not (r[2] < len(ws) and ws[r[2]] in _UNITS)]
+    runs = [r for r in _runs(t) if not (r[2] < len(ws) and ws[r[2]] in _UNITS)
+            # a lone small number word ("ek chai", "do log") is a count, not rupees, unless "rupaye" follows
+            and not (r[2] - r[1] == 1 and not ws[r[1]][0].isdigit() and r[0] < 10 and not (r[2] < len(ws) and ws[r[2]] in _MONEY))]
     if not runs:
         return None
     money = [r for r in runs if r[2] < len(ws) and ws[r[2]] in _MONEY]
@@ -346,3 +348,7 @@ def describe(text: str):
         days = {"kal": (1, 1), "aj": (0, 0)}.get(m.group(1), (1, 7))
         return (t[:m.start()] + " " + t[m.end():]).strip(), {"days": days}
     return text, None
+
+
+def has_note_words(text: str) -> bool:
+    return _has(normalize(text), NOTE_WORDS)
