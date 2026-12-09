@@ -20,10 +20,8 @@ const SAMPLES = [
   'Aaj kuch yaad dilana tha?',
   'kal jo aaye the unko 200 udhaar',
   'jiska 500 baaki hai uska balance kitna hai',
-  'dukaan band karo',
   'सुनीता को पांच सौ रुपये उधार दिए',
   'Mohan ka balance kitna hai',
-  'Kamla ko 90 rupaye udhaar',
   'kul udhaar kitna hai',
 ]
 let greeted = false // full greeting once per page load; after that just a short "Hmm?"
@@ -33,20 +31,27 @@ const NOT_OWNER = 'Yeh awaaz maalik ki nahi lagti. Sirf maalik entry kar sakte h
 const ownerSaid = (t: string) => VP.isOwner(t.trim().split(/\s+/).length >= 3)
 const store = { get: (k: string) => { try { return localStorage.getItem(k) } catch { return null } }, set: (k: string, v: string) => { try { localStorage.setItem(k, v) } catch { /* private mode */ } } }
 
-const I = {
-  talk: 'M12 15a3 3 0 0 0 3-3V5a3 3 0 1 0-6 0v7a3 3 0 0 0 3 3Zm6-3a6 6 0 0 1-12 0m6 6v3',
-  overview: 'M3 12l9-8 9 8M5 10v10h5v-6h4v6h5V10',
-  customers: 'M16 19v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1M9 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm13 9v-1a4 4 0 0 0-3-3.87M16 4.13a3 3 0 0 1 0 5.74',
-  transactions: 'M4 6h16M4 12h16M4 18h10',
-  notes: 'M9 11l3 3 8-8M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9',
-  settings: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm7.4-3a7.4 7.4 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14.5 3h-4l-.4 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6a7.4 7.4 0 0 0 0 2.4l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2l.4 2.6h4l.4-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2Z',
-  moon: 'M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z',
-  up: 'M12 19V5m-6 6 6-6 6 6', down: 'M12 5v14m6-6-6 6-6-6', wallet: 'M3 7h15a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V7Zm0 0 2-3h11M16 14h.01', users: 'M16 19v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1M9 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z',
+// lucide-style strokes, as in the design
+const I: Record<string, string[]> = {
+  talk: ['M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z', 'M19 10v2a7 7 0 0 1-14 0v-2', 'M12 19v3'],
+  overview: ['M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8', 'M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'],
+  customers: ['M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2', 'M9 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z', 'M22 21v-2a4 4 0 0 0-3-3.87', 'M16 3.13a4 4 0 0 1 0 7.75'],
+  transactions: ['M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z', 'M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8', 'M12 17.5v-11'],
+  notes: ['M9 11l3 3 8-8', 'M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9'],
+  settings: ['M12 3a5 5 0 1 0 0 10 5 5 0 0 0 0-10Z', 'M20 21a8 8 0 0 0-16 0'],
+  power: ['M12 2v10', 'M18.4 6.6a9 9 0 1 1-12.77.04'],
+  search: ['M11 3a8 8 0 1 0 0 16 8 8 0 0 0 0-16Z', 'm21 21-4.3-4.3'],
 }
-const Icon = ({ d, className = 'size-5' }: { d: string; className?: string }) => (
-  <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={d} /></svg>
+const Icon = ({ n, className = 'size-[18px]' }: { n: string; className?: string }) => (
+  <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth={2.25} strokeLinecap="round" strokeLinejoin="round" aria-hidden>{I[n].map((d) => <path key={d} d={d} />)}</svg>
 )
-const AV = ['bg-blue-100 text-blue-800', 'bg-indigo-100 text-indigo-800', 'bg-sky-100 text-sky-800', 'bg-cyan-100 text-cyan-800', 'bg-violet-100 text-violet-800']
+const tagOf = (credit: boolean) => credit
+  ? { tag: 'UDHAAR', cls: 'bg-due-soft text-due', text: 'text-due', sign: '+' }
+  : { tag: 'JAMA', cls: 'bg-got-soft text-got', text: 'text-got', sign: '−' }
+const initials = (n: string) => n.split(' ').map((w) => w[0]).slice(0, 2).join('').toUpperCase()
+const time = (iso: string) => when(iso).split(', ').pop()!
+
+const NAV: [Page, string, string][] = [['overview', 'Home', 'Aaj ki dukaan'], ['talk', 'Bolo', 'Bolke entry'], ['customers', 'Khata', 'Grahak'], ['transactions', 'Hisab', 'Saari entries'], ['notes', 'Yaad', 'Memory'], ['settings', 'Profile', 'Settings']]
 
 export default function App() {
   const [page, setPage] = useState<Page>('overview')
@@ -54,133 +59,182 @@ export default function App() {
   const [dash, setDash] = useState<Dashboard | null>(null)
   const [openCustomer, setOpenCustomer] = useState<number | null>(null)
   const [tick, setTick] = useState(0) // bump to refetch lists
-  const [talkTick, setTalkTick] = useState(0) // bump = open Talk and start listening
+  const [talkTick, setTalkTick] = useState(0) // bump = open Bolo and start listening
   const [err, setErr] = useState('')
+  const [shopOpen, setShopOpen] = useState<boolean | null>(null)
+  const [shopBusy, setShopBusy] = useState(false)
   const refresh = useCallback(() => { api.dashboard().then(setDash).catch((e) => setErr(e.message)); setTick((t) => t + 1) }, [])
   useEffect(refresh, [refresh])
+  useEffect(() => { api.shop().then((r) => setShopOpen(r.open)).catch(() => {}) }, [])
   useEffect(() => store.set('lang', lang), [lang])
 
-  const nav: [Page, string][] = [['talk', 'Talk'], ['overview', 'Overview'], ['customers', 'Customers'], ['transactions', 'Transactions'], ['notes', 'Yaad'], ['settings', 'Settings']]
   const go = (p: Page) => { setPage(p); setOpenCustomer(null) }
   const talk = () => { go('talk'); setTalkTick((t) => t + 1) }
-  // mobile bar: Talk sits raised in the middle; Settings moves to the header gear
-  const mobileNav: Page[] = ['overview', 'customers', 'talk', 'transactions', 'notes']
+  const shop = async (action: 'open' | 'close') => {
+    setShopBusy(true)
+    try { const r = await api.shopAction(action); setShopOpen(r.open); refresh(); void speak(r.say, lang) } catch (e) { setErr((e as Error).message) }
+    setShopBusy(false)
+  }
+  const closed = shopOpen === false
+  const [, title, eyebrow] = NAV.find((n) => n[0] === page)!
+  const today = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }).toUpperCase()
+  const openCust = (id: number) => { setPage('customers'); setOpenCustomer(id) }
+
   return (
-    <div className="min-h-screen md:flex">
-      <aside className="hidden md:flex sticky top-0 h-screen w-64 shrink-0 flex-col gap-1 border-r border-blue-100 bg-white p-5 text-slate-500">
-        <Logo />
-        {nav.map(([p, l]) => (
-          <button key={p} onClick={() => go(p)} className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[15px] font-medium transition ${page === p ? 'bg-brand-soft text-brand' : 'hover:bg-brand-soft/60 hover:text-brand'}`}>
-            <Icon d={I[p]} />{l}
-          </button>
-        ))}
-        <div className="mt-auto rounded-2xl bg-brand-soft p-3 text-xs leading-relaxed text-slate-600">🔒 Har entry aapki "haan" ke baad hi save hoti hai.</div>
+    <div className="relative min-h-screen md:grid md:grid-cols-[240px_minmax(0,1fr)]">
+      <aside className="sticky top-0 hidden h-screen flex-col gap-6 border-r border-line px-4 py-6 md:flex">
+        <Logo className="px-2 py-1 text-2xl" />
+        <button onClick={talk} className="btn-red"><Icon n="talk" />Bolke entry karo</button>
+        <nav className="flex flex-col gap-1">
+          {NAV.map(([p, l]) => (
+            <button key={p} onClick={() => (p === 'talk' ? talk() : go(p))} aria-current={page === p ? 'page' : undefined}
+              className={`flex h-11 items-center gap-3 rounded-xl px-3 font-display text-[15px] font-semibold ${page === p ? 'bg-navy text-white' : 'text-navy hover:bg-mist'}`}>
+              <Icon n={p} />{l}
+            </button>
+          ))}
+        </nav>
+        <ShopCard open={shopOpen} busy={shopBusy} onClose={() => shop('close')} className="mt-auto" />
       </aside>
-      <main className="min-w-0 flex-1 px-4 pb-28 pt-4 md:px-8 md:pb-10 md:pt-8 max-w-6xl">
-        <header className="mb-6 flex items-end justify-between gap-4">
-          <div className="flex w-full items-center justify-between md:hidden"><Logo />
-            <button onClick={() => go('settings')} aria-label="Settings" className={`mb-6 rounded-xl p-2 ${page === 'settings' ? 'bg-brand-soft text-brand' : 'text-slate-500'}`}><Icon d={I.settings} className="size-6" /></button></div>
-          <div className="hidden md:block">
-            <div className="text-sm text-slate-500">{new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })}</div>
-            <h1 className="text-3xl font-bold tracking-tight">Namaste, Dukaandaar ji 🙏</h1>
+
+      <main className="flex min-h-screen min-w-0 flex-col">
+        {/* mobile top bar */}
+        <div className="flex items-center justify-between gap-3 border-b border-line px-4 pb-3 pt-3 md:hidden">
+          <Logo className="text-[22px]" />
+          {shopOpen && <button disabled={shopBusy} onClick={() => shop('close')} className="flex h-12 items-center gap-1.5 rounded-xl border-2 border-navy px-3 font-display text-[13px] font-bold text-navy">
+            <span className="size-2 rounded-full bg-got" />Band karo</button>}
+        </div>
+        <header className="flex items-center justify-between gap-6 border-b border-line px-4 py-4 md:px-8 md:py-6">
+          <div className="min-w-0 flex-1">
+            <div className="eyebrow">{eyebrow}</div>
+            <h1 className="font-display text-[26px] font-extrabold leading-tight tracking-[-0.025em] text-navy md:text-[40px]">{title}</h1>
+          </div>
+          <div className="hidden flex-none items-center gap-3 md:flex">
+            <div className="whitespace-nowrap rounded bg-mist px-2 py-1.5 font-display text-xs font-extrabold tracking-[0.1em] text-navy">{today}</div>
+            {page !== 'talk' && <button onClick={talk} className="flex h-11 items-center gap-2 rounded-xl bg-navy px-[18px] font-display text-[15px] font-bold text-white shadow-[0_6px_16px_rgba(32,44,67,0.22)]"><Icon n="talk" />Bolo</button>}
           </div>
         </header>
-        {err && <div className="mb-4 rounded-xl bg-red-50 p-3 text-red-800">Server se connect nahi ho paaya: {err}. Backend chal raha hai? <button className="underline" onClick={() => { setErr(''); refresh() }}>Retry</button></div>}
-        {page === 'talk' && <Overview talkOnly talkTick={talkTick} dash={dash} lang={lang} onSaved={refresh} openCustomer={(id) => { setPage('customers'); setOpenCustomer(id) }} />}
-        {page === 'overview' && <Overview dash={dash} lang={lang} onSaved={refresh} openCustomer={(id) => { setPage('customers'); setOpenCustomer(id) }} />}
-        {page === 'customers' && (openCustomer
-          ? <CustomerDetail id={openCustomer} tick={tick} back={() => setOpenCustomer(null)} />
-          : <Customers tick={tick} open={setOpenCustomer} onCreated={refresh} />)}
-        {page === 'transactions' && <Transactions tick={tick} />}
-        {page === 'notes' && <Notes tick={tick} onChange={refresh} />}
-        {page === 'settings' && <Settings lang={lang} setLang={setLang} />}
+        <div className="flex-1 px-4 pb-28 pt-6 md:p-8">
+          {err && <div className="mb-4 rounded-xl border border-due bg-due-soft p-3 text-ink">Server se connect nahi ho paaya: {err}. Backend chal raha hai? <button className="font-semibold underline" onClick={() => { setErr(''); refresh() }}>Retry</button></div>}
+          {page === 'talk' && <Assistant lang={lang} onSaved={refresh} openCustomer={openCust} shopOpen={shopOpen} setShopOpen={setShopOpen} startTick={closed ? 0 : talkTick} />}
+          {page === 'overview' && <Overview dash={dash} seeAll={() => go('transactions')} />}
+          {page === 'customers' && (openCustomer
+            ? <CustomerDetail id={openCustomer} tick={tick} back={() => setOpenCustomer(null)} />
+            : <Customers tick={tick} open={setOpenCustomer} onCreated={refresh} total={dash?.total_outstanding} />)}
+          {page === 'transactions' && <Transactions tick={tick} />}
+          {page === 'notes' && <Notes tick={tick} onChange={refresh} />}
+          {page === 'settings' && <Settings lang={lang} setLang={setLang} shopOpen={shopOpen} busy={shopBusy} onClose={() => shop('close')} />}
+        </div>
       </main>
-      <nav className="md:hidden fixed bottom-0 inset-x-0 grid grid-cols-5 border-t border-blue-100 bg-white pb-[env(safe-area-inset-bottom)]">
-        {mobileNav.map((p) => p === 'talk'
-          ? <button key={p} onClick={talk} aria-label="Talk" className="-mt-7 flex flex-col items-center gap-0.5 text-xs font-semibold text-brand">
-              <span className="grid size-16 place-items-center rounded-full bg-gradient-to-br from-[#8cc0ff] to-brand text-white shadow-lg shadow-blue-400/40 ring-4 ring-white"><Icon d={I.talk} className="size-7" /></span>Talk</button>
-          : <button key={p} onClick={() => go(p)} className={`flex flex-col items-center gap-0.5 py-2 text-xs font-medium ${page === p ? 'text-brand' : 'text-slate-400'}`}><Icon d={I[p]} />{nav.find((n) => n[0] === p)![1]}</button>)}
+
+      <nav className="fixed inset-x-0 bottom-0 z-10 grid grid-cols-6 border-t border-line bg-paper pb-[env(safe-area-inset-bottom)] md:hidden">
+        {NAV.map(([p, l]) => (
+          <button key={p} onClick={() => (p === 'talk' ? talk() : go(p))} className={`flex flex-col items-center gap-0.5 py-2 font-display text-[11px] font-bold ${page === p ? 'text-due' : 'text-muted'}`}>
+            <Icon n={p} className="size-5" />{l}
+          </button>
+        ))}
       </nav>
-      <button onClick={talk} aria-label="Talk to BolKhata" className="fixed bottom-8 right-8 z-20 hidden size-16 place-items-center rounded-full bg-gradient-to-br from-[#8cc0ff] to-brand text-white shadow-xl shadow-blue-400/40 transition hover:scale-105 md:grid">
-        <Icon d={I.talk} className="size-7" /></button>
+
+      {/* Closed shop: everything else is locked until the shutter goes up */}
+      <div aria-hidden={!closed} inert={!closed}
+        className={`fixed inset-0 z-30 flex flex-col bg-navy px-6 py-8 text-white transition-opacity duration-[260ms] ease-[cubic-bezier(0.2,0,0,1)] md:px-12 ${closed ? 'opacity-100' : 'pointer-events-none opacity-0'}`}>
+        <Logo className="text-2xl" light />
+        <div className="flex max-w-[760px] flex-1 flex-col items-start justify-center gap-6">
+          <div className="rounded bg-gold px-2.5 py-1.5 font-display text-[13px] font-extrabold tracking-[0.12em] text-navy">BAND</div>
+          <h2 className="font-display text-6xl font-black leading-[0.92] tracking-[-0.05em] md:text-[104px]">Dukaan band hai.</h2>
+          <p className="text-[19px] leading-relaxed text-mist">Shutter uthaiye. Aapka khata taiyaar hai.</p>
+          <button disabled={shopBusy || !closed} onClick={() => shop('open')} className="btn-red mt-2 h-14 px-8 text-lg"><Icon n="power" className="size-5" />{shopBusy ? 'Khol rahi hoon…' : 'Dukaan kholo'}</button>
+        </div>
+      </div>
     </div>
   )
 }
 
-const Logo = () => (
-  <div className="mb-6 flex items-center gap-2.5 px-1 text-2xl font-bold tracking-tight">
-    <span className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-[#8cc0ff] to-brand text-white shadow-md"><Icon d="M12 15a3 3 0 0 0 3-3V5a3 3 0 1 0-6 0v7a3 3 0 0 0 3 3Zm6-3a6 6 0 0 1-12 0m6 6v3" /></span>
-    <span>Bol<span className="text-brand">Khata</span></span>
-  </div>
+const Logo = ({ className = '', light = false }: { className?: string; light?: boolean }) => (
+  <div className={`font-display font-black leading-none tracking-[-0.055em] ${light ? 'text-white' : 'text-navy'} ${className}`}>BolKhata<span className={light ? 'text-gold' : 'text-due'}>.</span></div>
 )
 
-function Stat({ label, value, tone, icon }: { label: string; value: string; tone?: 'due' | 'got'; icon?: string }) {
+function ShopCard({ open, busy, onClose, className = '' }: { open: boolean | null; busy: boolean; onClose: () => void; className?: string }) {
   return (
-    <div className="card p-4 md:p-5">
-      <div className="flex items-center gap-2 text-sm text-slate-500">
-        {icon && <span className={`grid size-8 place-items-center rounded-lg ${tone === 'due' ? 'bg-orange-50 text-due' : tone === 'got' ? 'bg-emerald-50 text-got' : 'bg-brand-soft text-brand'}`}><Icon d={icon} className="size-4" /></span>}
-        {label}
+    <div className={`card flex flex-col gap-3 p-4 ${className}`}>
+      <div className="flex flex-col gap-1">
+        <div className="eyebrow tracking-[0.12em]">Meri dukaan</div>
+        <div className={`flex items-center gap-1.5 text-sm font-medium ${open ? 'text-got' : 'text-muted'}`}><span className={`size-2 rounded-full ${open ? 'bg-got' : 'bg-muted'}`} />{open ? 'Khuli hai' : open === false ? 'Band hai' : '…'}</div>
       </div>
-      <div className={`mt-1 text-2xl font-bold md:text-3xl ${tone === 'due' ? 'text-due' : tone === 'got' ? 'text-got' : ''}`}>{value}</div>
+      {open && <button disabled={busy} onClick={onClose} className="btn-line whitespace-nowrap px-3 text-sm"><Icon n="power" className="size-4" />Dukaan band karo</button>}
+      {VP.loadProfile() && <div className="text-xs text-muted">🔒 Voice lock on</div>}
     </div>
   )
 }
 
-function TxRow({ t, showName = true }: { t: Tx; showName?: boolean }) {
-  const credit = t.type === 'CREDIT'
+function Stat({ label, value, sub, kind }: { label: string; value: string; sub?: string; kind?: 'due' | 'got' | 'gold' | 'navy' }) {
+  if (kind === 'navy') return (
+    <div className="flex flex-col gap-2 rounded-xl bg-navy p-3.5 text-white md:gap-4 md:p-6">
+      <div className="eyebrow tracking-[0.12em] !text-mist">{label}</div>
+      <div className="font-display text-[40px] font-black leading-[0.9] tracking-[-0.05em] md:text-[56px]">{value}</div>
+      {sub && <div className="text-sm font-medium text-mist">{sub}</div>}
+    </div>
+  )
   return (
-    <li className="flex items-center justify-between gap-3 py-3">
+    <div className="card flex flex-col items-start gap-2.5 p-3.5 md:gap-4 md:p-6">
+      <div className="eyebrow tracking-[0.12em]">{label}</div>
+      {kind === 'gold'
+        ? <div className="-rotate-[4deg] rounded-full border-2 border-navy bg-gold px-3 py-1.5 font-mono text-xl font-bold leading-none text-navy shadow-[2px_2px_0_#202C43] md:px-4 md:py-2 md:text-[30px]">{value}</div>
+        : <div className={`font-mono text-2xl font-bold leading-none tracking-[-0.02em] md:text-4xl ${kind === 'due' ? 'text-due' : kind === 'got' ? 'text-got' : 'text-navy'}`}>{value}</div>}
+      {sub && <div className="text-sm font-medium text-muted">{sub}</div>}
+    </div>
+  )
+}
+
+/** One ledger row: table on desktop, two-line card row on phone. */
+function TxRow({ t, showName = true, clock = false }: { t: Tx; showName?: boolean; clock?: boolean }) {
+  const g = tagOf(t.type === 'CREDIT')
+  const note = t.description || (t.type === 'CREDIT' ? 'Udhaar diya' : 'Payment mila')
+  const at = clock ? time(t.created_at) : when(t.created_at)
+  return (
+    <li className="grid min-h-16 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-b border-line py-2 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_130px_90px_140px] md:gap-4">
       <div className="min-w-0">
-        {showName && <div className="truncate font-semibold">{t.customer_name}</div>}
-        <div className="truncate text-sm text-slate-500">{credit ? 'Udhaar diya' : 'Payment mila'}{t.description ? ` · ${t.description}` : ''} · {when(t.created_at)}</div>
+        <div className="truncate text-base font-semibold md:text-[17px]">{showName ? t.customer_name : note}</div>
+        <div className="truncate text-[13px] text-muted md:hidden">{showName ? `${note} · ` : ''}<span className="font-mono">{at}</span></div>
       </div>
-      <div className={`shrink-0 text-lg font-bold ${credit ? 'text-due' : 'text-got'}`}>{credit ? '+' : '−'}{rs(t.amount)}</div>
+      <div className="hidden truncate text-muted md:block">{showName ? note : ''}</div>
+      <div className="hidden font-mono text-sm font-medium text-muted md:block">{at}</div>
+      <div className="hidden md:block"><span className={`tag ${g.cls}`}>{g.tag}</span></div>
+      <div className="flex flex-col items-end gap-1">
+        <div className={`font-mono text-base font-semibold md:text-[17px] ${g.text}`}>{g.sign}{rs(t.amount)}</div>
+        <span className={`tag px-1.5 py-0.5 text-[10px] md:hidden ${g.cls}`}>{g.tag}</span>
+      </div>
     </li>
   )
 }
 
-function Overview({ dash, lang, onSaved, openCustomer, talkOnly = false, talkTick = 0 }: { dash: Dashboard | null; lang: Lang; onSaved: () => void; openCustomer: (id: number) => void; talkOnly?: boolean; talkTick?: number }) {
-  const [shopOpen, setShopOpen] = useState<boolean | null>(null)
-  useEffect(() => { api.shop().then((r) => setShopOpen(r.open)).catch(() => {}) }, [])
-  const [opening, setOpening] = useState(false)
-  const closed = shopOpen === false
-  const openShop = async () => {
-    setOpening(true)
-    try { const r = await api.shopAction('open'); setShopOpen(r.open); onSaved(); void speak(r.say, lang) } catch { /* stays closed; tap again */ }
-    setOpening(false)
-  }
+const SectionHead = ({ title, action }: { title: string; action?: React.ReactNode }) => (
+  <div className="flex items-center justify-between border-b-2 border-ink pb-2.5">
+    <h2 className="font-display text-[19px] font-bold tracking-[-0.02em] text-navy md:text-[26px]">{title}</h2>{action}
+  </div>
+)
+
+function Overview({ dash, seeAll }: { dash: Dashboard | null; seeAll: () => void }) {
+  const v = (n?: number) => (dash ? rs(n!) : '…')
   return (
-    <div className="relative">
-    {/* Night overlay: only "Open Dukaan" works while the shop is closed; fades to day on open */}
-    <div aria-hidden={!closed} className={`night absolute -inset-3 z-10 flex items-start justify-center rounded-[2rem] pt-24 transition-opacity duration-1000 md:pt-40 ${closed ? 'opacity-100' : 'pointer-events-none opacity-0'}`}>
-      <div className="flex flex-col items-center gap-4 px-6 text-center text-white">
-        <span className="grid size-20 place-items-center rounded-full bg-white/15 shadow-[0_0_60px_10px_rgb(255_240_200/.25)]"><Icon d={I.moon} className="size-10 fill-amber-100 text-amber-100" /></span>
-        <div><h2 className="text-2xl font-bold">Dukaan band hai</h2><p className="mt-1 text-white/75">Raat ho gayi. Subah dukaan kholiye, phir entry shuru.</p></div>
-        <button disabled={opening || !closed} onClick={openShop} className="rounded-2xl bg-white px-7 py-3.5 text-lg font-semibold text-brand shadow-xl transition hover:scale-[1.03] disabled:opacity-60">
-          {opening ? 'Khol rahi hoon…' : '☀️ Dukaan kholein'}
-        </button>
+    <div className="flex flex-col gap-6 md:gap-8">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-6">
+        <Stat label="Aaj ka udhaar" value={v(dash?.today_credit)} sub="Udhaar diya" kind="due" />
+        <Stat label="Aaj mila" value={v(dash?.today_payments)} sub="Jama hua" kind="got" />
+        <Stat label="Kul baaki udhaar" value={v(dash?.total_outstanding)} sub="Grahakon se lena hai" kind="gold" />
+        <Stat label="Grahak" value={dash ? String(dash.customer_count) : '…'} sub="Khate mein" kind="navy" />
       </div>
-    </div>
-    <div inert={closed} className={`space-y-6 transition duration-1000 ${closed ? 'opacity-40 saturate-50 blur-[1px]' : ''}`}>
-      {!talkOnly && <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat icon={I.up} label="Aaj ka udhaar" value={dash ? rs(dash.today_credit) : '…'} tone="due" />
-        <Stat icon={I.down} label="Aaj mila" value={dash ? rs(dash.today_payments) : '…'} tone="got" />
-        <Stat icon={I.wallet} label="Kul baaki udhaar" value={dash ? rs(dash.total_outstanding) : '…'} tone="due" />
-        <Stat icon={I.users} label="Grahak" value={dash ? String(dash.customer_count) : '…'} />
-      </div>}
-      <Assistant lang={lang} onSaved={onSaved} openCustomer={openCustomer} shopOpen={shopOpen} setShopOpen={setShopOpen} startTick={closed ? 0 : talkTick} />
-      {!talkOnly && <section className="card p-4 md:p-6">
-        <h2 className="text-lg font-semibold">Recent activity</h2>
-        <ul className="divide-y divide-black/5">{dash?.recent.map((t) => <TxRow key={t.id} t={t} />)}</ul>
-      </section>}
-    </div>
+      <section>
+        <SectionHead title="Recent transactions" action={<button onClick={seeAll} className="h-10 font-display text-[15px] font-bold text-navy underline">Sab dekho</button>} />
+        <ul>{dash?.recent.map((t) => <TxRow key={t.id} t={t} />)}</ul>
+        {dash && !dash.recent.length && <p className="py-8 text-center text-muted">Abhi koi entry nahi. Bolo dabaiye aur shuru kariye.</p>}
+      </section>
     </div>
   )
 }
 
 function Assistant({ lang, onSaved, openCustomer, shopOpen, setShopOpen, startTick = 0 }: { lang: Lang; onSaved: () => void; openCustomer: (id: number) => void; shopOpen: boolean | null; setShopOpen: (o: boolean) => void; startTick?: number }) {
   const [phase, setPhase] = useState<Phase>('idle')
-  const [bot, setBot] = useState('Mic dabaiye aur boliye — jaise "Ramesh ko 250 rupaye udhaar diya".')
+  const [bot, setBot] = useState('')
   const [heard, setHeard] = useState('')
   const [preview, setPreview] = useState<Preview | null>(null)
   const [saved, setSaved] = useState<Customer | null>(null)
@@ -273,7 +327,7 @@ function Assistant({ lang, onSaved, openCustomer, shopOpen, setShopOpen, startTi
         try {
           const r = await api.save({ customer_id: p.customer?.id, new_customer_name: p.customer ? undefined : p.name!, type: p.intent, amount: p.amount!, description: p.items || text, request_id: requestId })
           setPreview(null); setSaved(r.customer); onSaved()
-          if (r.customer.phone) setLink({ href: r.receipt_link, label: `📲 ${r.customer.name} ko WhatsApp receipt bhejein` })
+          if (r.customer.phone) setLink({ href: r.receipt_link, label: `${r.customer.name} ko WhatsApp receipt bhejo` })
           await say(r.say)
         } catch (e) { await say(`Entry save nahi hui: ${(e as Error).message}`) }
         break
@@ -300,7 +354,7 @@ function Assistant({ lang, onSaved, openCustomer, shopOpen, setShopOpen, startTi
         } catch (e) { await say(`Error: ${(e as Error).message}`) }
         break
       }
-      case 'remind': setLink({ href: p.link!, label: `💬 ${p.customer!.name} ko WhatsApp reminder bhejein` }); break
+      case 'remind': setLink({ href: p.link!, label: `${p.customer!.name} ko WhatsApp reminder bhejo` }); break
       case 'ambiguous': {
         const a = await ask()
         if (session.current !== id) return
@@ -348,157 +402,191 @@ function Assistant({ lang, onSaved, openCustomer, shopOpen, setShopOpen, startTi
     return () => w.stop()
   }, [handsFree, micOk, phase, lang]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  const confirming = preview && ['confirm', 'new_customer'].includes(preview.status)
+  const label = { idle: 'Dabao aur bolo', speaking: 'BolKhata bol rahi hai…', listening: 'Sun rahi hoon…', waiting: micOk ? 'Mic dabaiye ya neeche chuniye' : 'Neeche chuniye ya likhiye', thinking: 'Samajh rahi hoon…' }[phase]
+  const g = preview?.intent ? tagOf(preview.intent === 'CREDIT') : null
   return (
-    <section className="hero relative overflow-hidden rounded-3xl p-5 text-white shadow-xl shadow-blue-400/30 md:p-8">
-      {shopOpen !== null && (
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white/10 px-4 py-2">
-          <span className="font-medium">{shopOpen ? '🟢 Dukaan khuli hai' : '🔴 Dukaan band hai'}{VP.loadProfile() ? ' · 🔒 Voice lock on' : ''}</span>
-          <button disabled={busy} onClick={() => start('kya bhool raha hoon')} className="rounded-xl bg-white/20 px-3 py-1.5 text-sm font-semibold disabled:opacity-50">🤔 Kya bhool raha hoon?</button>
-          <button disabled={busy} onClick={() => start(shopOpen ? 'dukaan band karo' : 'dukaan kholo')}
-            className="rounded-xl bg-white px-3 py-1.5 text-sm font-semibold text-brand disabled:opacity-50">
-            {shopOpen ? 'Dukaan band karein + hisaab' : 'Dukaan kholein'}
-          </button>
+    <div className="mx-auto flex max-w-[640px] flex-col items-center gap-6 text-center md:pt-4">
+      {!confirming && <>
+        <div className="flex flex-col items-center gap-3">
+          <div className="hidden font-display text-[44px] font-extrabold leading-[1.12] tracking-[-0.03em] text-navy [text-wrap:balance] md:block">Aap bolo, khata likhega.</div>
+          <p className="max-w-[460px] text-base leading-relaxed text-muted md:text-[17px]">Rakam, grahak ka naam, aur udhaar ya jama. Hindi ya Hinglish, jaise aap bolte ho.</p>
         </div>
-      )}
-      <div className="flex flex-col items-center gap-5 md:flex-row md:items-start md:gap-8">
         <button
           onClick={() => (phase === 'idle' ? start() : phase === 'waiting' && micOk ? hear() : phase === 'listening' ? listener.current?.stop() : stop())}
           aria-label={phase === 'listening' ? 'Stop listening' : 'Start voice entry'}
-          className={`grid size-32 shrink-0 place-items-center rounded-full bg-white text-brand shadow-2xl ring-8 ring-white/15 transition active:scale-95 md:size-40 ${phase === 'listening' ? 'listening' : ''}`}>
-          <svg viewBox="0 0 24 24" className="size-14 md:size-16" fill="currentColor" aria-hidden>
-            {phase === 'idle' || phase === 'waiting' || phase === 'listening'
-              ? <path d="M12 15a3 3 0 0 0 3-3V5a3 3 0 1 0-6 0v7a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V22h2v-3.08A7 7 0 0 0 19 12h-2Z" />
-              : <rect x="6" y="6" width="12" height="12" rx="2" />}
-          </svg>
+          className={`relative grid size-32 place-items-center rounded-full text-white shadow-[0_6px_16px_rgba(32,44,67,0.22)] transition-colors duration-200 md:size-[136px] ${phase === 'listening' ? 'bg-navy' : 'bg-due hover:bg-due-dark'}`}>
+          {phase === 'listening' && <><span className="ring-pulse absolute inset-0 rounded-full border-2 border-navy" /><span className="ring-pulse absolute inset-0 rounded-full border-2 border-navy [animation-delay:.7s]" /></>}
+          {phase === 'speaking' || phase === 'thinking'
+            ? <svg viewBox="0 0 24 24" className="relative size-11 md:size-12" fill="currentColor" aria-hidden><rect x="6" y="6" width="12" height="12" rx="2" /></svg>
+            : <Icon n="talk" className="relative size-11 md:size-12" />}
         </button>
-        <div className="w-full min-w-0 flex-1 space-y-3">
-          <div className="text-sm uppercase tracking-wide text-white/60">
-            {{ idle: 'Tap to speak', speaking: 'BolKhata bol rahi hai…', listening: 'Sun rahi hoon…', waiting: micOk ? 'Mic dabaiye ya neeche chuniye' : 'Neeche chuniye ya likhiye', thinking: 'Samajh rahi hoon…' }[phase]}
+        <div className="text-[15px] font-medium text-muted">{label}</div>
+        {bot && <p className="font-display text-xl font-bold leading-snug text-navy md:text-2xl" aria-live="polite">{bot}</p>}
+        {heard && <p className="max-w-[540px] text-xl font-medium leading-snug text-muted md:text-2xl">“{heard}”</p>}
+      </>}
+
+      {confirming && g && (
+        <div className="flex w-full max-w-[520px] flex-col gap-5 text-left">
+          <div className="flex flex-col gap-1.5"><div className="eyebrow">Aapne kaha</div><div className="text-lg font-medium leading-snug md:text-[22px]">“{heard}”</div></div>
+          {bot && <p className="font-display text-lg font-bold text-navy" aria-live="polite">{bot}</p>}
+          <div className="card flex flex-col gap-4 p-4 md:p-6">
+            {preview.duplicate && <div className="rounded bg-gold/30 px-3 py-1.5 text-sm text-navy">⚠️ Shayad duplicate: yahi entry abhi kuch minute pehle bhi hui</div>}
+            {preview.risk && <div className="rounded bg-due-soft px-3 py-1.5 text-sm text-due">🚩 {preview.risk}</div>}
+            <div className="flex items-center justify-between gap-3">
+              <span className={`tag ${g.cls}`}>{g.tag}</span>
+              <span className="font-mono text-sm font-medium text-muted">Aaj · abhi</span>
+            </div>
+            <div className={`font-mono text-[44px] font-bold leading-none tracking-[-0.02em] md:text-[56px] ${g.text}`}>{g.sign}{rs(preview.amount!)}</div>
+            <dl className="flex flex-col border-t-2 border-ink">
+              <div className="flex justify-between border-b border-line py-3"><dt className="text-muted">Grahak</dt><dd className="font-semibold">{preview.customer?.name ?? preview.name}{preview.status === 'new_customer' && <span className="tag ml-2 bg-mist text-navy">NAYA</span>}</dd></div>
+              {preview.customer && <div className="flex justify-between border-b border-line py-3"><dt className="text-muted">Baaki</dt><dd className="font-mono">{rs(preview.customer.balance)} → <b>{rs(preview.new_balance!)}</b></dd></div>}
+              <div className="flex justify-between pt-3"><dt className="text-muted">Note</dt><dd>{preview.items || '—'}</dd></div>
+            </dl>
           </div>
-          <p className="text-xl font-semibold leading-snug md:text-2xl" aria-live="polite">{bot}</p>
-          {micOk && (
-            <label className="flex w-fit cursor-pointer items-center gap-2 rounded-full bg-white/10 px-3 py-1.5 text-sm">
-              <input type="checkbox" checked={handsFree} onChange={(e) => setHandsFree(e.target.checked)} className="accent-white" />
-              🙌 Hands-free: bas boliye “Bol Khata…”{handsFree && phase === 'idle' ? ' (sun rahi hoon)' : ''}
-            </label>
-          )}
-          {heard && <p className="rounded-xl bg-white/10 px-3 py-2 text-white/90">🗣️ “{heard}”</p>}
-
-          {preview && ['confirm', 'new_customer'].includes(preview.status) && (
-            <div className="rounded-2xl bg-white p-4 text-ink">
-              {preview.duplicate && <div className="mb-2 rounded-lg bg-amber-100 px-3 py-1.5 text-sm text-amber-900">⚠️ Possible duplicate: same entry in the last few minutes</div>}
-              {preview.risk && <div className="mb-2 rounded-lg bg-red-100 px-3 py-1.5 text-sm text-red-900">🚩 {preview.risk}</div>}
-              {preview.status === 'new_customer' && <div className="mb-2 rounded-lg bg-brand-soft px-3 py-1.5 text-sm">✨ New customer will be created</div>}
-              <dl className="grid grid-cols-3 gap-2 text-center">
-                <div><dt className="text-xs text-slate-500">Grahak</dt><dd className="font-bold">{preview.customer?.name ?? preview.name}</dd></div>
-                <div><dt className="text-xs text-slate-500">Rakam</dt><dd className="text-lg font-bold">{rs(preview.amount!)}</dd></div>
-                <div><dt className="text-xs text-slate-500">Type</dt><dd className={`font-bold ${preview.intent === 'CREDIT' ? 'text-due' : 'text-got'}`}>{preview.intent === 'CREDIT' ? 'Udhaar' : 'Payment'}</dd></div>
-              </dl>
-              {preview.items && <p className="mt-2 text-center text-sm text-slate-600">🛒 {preview.items}</p>}
-              {preview.customer && <p className="mt-2 text-center text-sm text-slate-600">Baaki: {rs(preview.customer.balance)} → <b>{rs(preview.new_balance!)}</b></p>}
-              <div className="mt-3 grid grid-cols-2 gap-2">
-                <button onClick={() => reply('haan')} className="rounded-xl bg-brand py-3 text-lg font-semibold text-white">✓ Haan, save</button>
-                <button onClick={() => reply('nahi')} className="rounded-xl bg-black/5 py-3 text-lg font-semibold">✕ Nahi</button>
-              </div>
-            </div>
-          )}
-          {preview?.status === 'ambiguous' && (
-            <div className="grid gap-2 sm:grid-cols-2">
-              {preview.matches!.map((m) => (
-                <button key={m.id} onClick={() => reply(`#${m.id}`)} className="rounded-xl bg-white px-4 py-3 text-left text-ink">
-                  <div className="font-semibold">{m.name}</div><div className="text-sm text-slate-500">Baaki {rs(m.balance)}</div>
-                </button>
-              ))}
-            </div>
-          )}
-          {preview?.status === 'multi' && (
-            <div className="rounded-2xl bg-white p-4 text-ink">
-              <ul className="divide-y divide-black/5">
-                {preview.entries!.map((e, i) => (
-                  <li key={i} className="flex items-center justify-between gap-3 py-2">
-                    <div className="min-w-0"><div className="truncate font-semibold">{e.customer.name}</div>
-                      <div className="text-sm text-slate-500">{e.intent === 'CREDIT' ? 'Udhaar' : 'Payment'}{e.items ? ` · ${e.items}` : ''} · baaki → {rs(e.new_balance)}</div></div>
-                    <div className={`shrink-0 text-lg font-bold ${e.intent === 'CREDIT' ? 'text-due' : 'text-got'}`}>{e.intent === 'CREDIT' ? '+' : '−'}{rs(e.amount)}</div>
-                  </li>
-                ))}
-              </ul>
-              <div className="mt-3 grid grid-cols-2 gap-2">
-                <button onClick={() => reply('haan')} className="rounded-xl bg-brand py-3 text-lg font-semibold text-white">✓ Sab save</button>
-                <button onClick={() => reply('nahi')} className="rounded-xl bg-black/5 py-3 text-lg font-semibold">✕ Nahi</button>
-              </div>
-            </div>
-          )}
-          {todo && todo.length > 0 && (
-            <ol className="list-decimal space-y-1 rounded-2xl bg-white p-4 pl-9 text-ink">{todo.map((x, i) => <li key={i}>{x}</li>)}</ol>
-          )}
-          {link && <a href={link.href} target="_blank" rel="noreferrer" className="block w-full rounded-2xl bg-[#25D366] px-4 py-3 text-center font-semibold text-white">{link.label}</a>}
-          {queue.length > 0 && (
-            <div className="rounded-2xl bg-white/15 p-3">
-              <div className="mb-1 text-sm font-semibold">📴 Offline mein boli gayi entries ({queue.length})</div>
-              {queue.map((q, i) => (
-                <button key={i} disabled={busy} onClick={() => { setQueue((x) => x.filter((_, j) => j !== i)); start(q) }} className="mb-1 block w-full truncate rounded-lg bg-white/10 px-3 py-1.5 text-left text-sm hover:bg-white/20">▶ {q}</button>
-              ))}
-            </div>
-          )}
-          {saved && (
-            <button onClick={() => openCustomer(saved.id)} className="w-full rounded-2xl bg-white/15 px-4 py-3 text-left hover:bg-white/25">
-              ✅ <b>{saved.name}</b> — total baaki <b>{rs(saved.balance)}</b> · <span className="underline">Khata dekhein</span>
-            </button>
-          )}
-
-          {!micOk && (
-            <div className="rounded-xl bg-amber-50 p-3 text-sm text-amber-950">
-              {canListen
-                ? <>🎤 Microphone blocked. Chrome address bar mein 🔒 icon → <b>Microphone → Allow</b> karke page reload kariye. Tab tak neeche ke sample ya typing se demo chalaiye.</>
-                : <>Yeh browser voice input support nahi karta. Chrome use kariye, ya neeche ke sample / typing se demo chalaiye.</>}
-            </div>
-          )}
-          <form onSubmit={(e) => { e.preventDefault(); if (typed.trim()) { reply(typed.trim()); setTyped('') } }} className="flex gap-2">
-            <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Ya yahan likhiye (correction / fallback)…" aria-label="Type a transaction"
-              className="min-w-0 flex-1 rounded-xl bg-white/10 px-3 py-2 text-white placeholder:text-white/50 outline-none focus:bg-white/20" />
-            <button className="rounded-xl bg-white/20 px-4 font-semibold">Bhejo</button>
-          </form>
-          {!busy && (
-            <div>
-              <div className="mb-1.5 text-xs uppercase tracking-wide text-white/50">Demo: try a sample sentence</div>
-              <div className="flex flex-wrap gap-2">
-                {SAMPLES.map((s) => <button key={s} onClick={() => start(s)} className="rounded-full bg-white/10 px-3 py-1.5 text-sm hover:bg-white/20">{s}</button>)}
-              </div>
-            </div>
-          )}
+          <div className="flex flex-col-reverse gap-3 md:flex-row">
+            <button onClick={() => reply('nahi')} className="btn-line h-[52px] md:h-11">Dobara bolo</button>
+            <button onClick={() => reply('haan')} className="btn-red h-[52px] flex-1 md:h-11">Haan, save karo</button>
+          </div>
         </div>
+      )}
+
+      {preview?.status === 'ambiguous' && (
+        <div className="grid w-full gap-2 sm:grid-cols-2">
+          {preview.matches!.map((m) => (
+            <button key={m.id} onClick={() => reply(`#${m.id}`)} className="card flex items-center gap-3 px-4 py-3 text-left hover:bg-mist">
+              <span className="grid size-10 place-items-center rounded-full bg-mist font-display text-sm font-extrabold text-navy">{initials(m.name)}</span>
+              <span><span className="block font-semibold">{m.name}</span><span className="font-mono text-sm text-muted">Baaki {rs(m.balance)}</span></span>
+            </button>
+          ))}
+        </div>
+      )}
+      {preview?.status === 'multi' && (
+        <div className="card w-full p-4 text-left">
+          <ul>{preview.entries!.map((e, i) => { const t = tagOf(e.intent === 'CREDIT'); return (
+            <li key={i} className="flex items-center justify-between gap-3 border-b border-line py-3 last:border-0">
+              <div className="min-w-0"><div className="truncate font-semibold">{e.customer.name}</div>
+                <div className="text-sm text-muted">{e.items ? `${e.items} · ` : ''}baaki → <span className="font-mono">{rs(e.new_balance)}</span></div></div>
+              <div className="flex flex-col items-end gap-1"><span className={`font-mono font-semibold ${t.text}`}>{t.sign}{rs(e.amount)}</span><span className={`tag text-[10px] ${t.cls}`}>{t.tag}</span></div>
+            </li>) })}</ul>
+          <div className="mt-4 flex gap-3">
+            <button onClick={() => reply('nahi')} className="btn-line">Nahi</button>
+            <button onClick={() => reply('haan')} className="btn-red flex-1">Haan, sab save karo</button>
+          </div>
+        </div>
+      )}
+      {todo && todo.length > 0 && (
+        <ol className="card w-full list-decimal space-y-1 p-4 pl-9 text-left">{todo.map((x, i) => <li key={i}>{x}</li>)}</ol>
+      )}
+      {link && <a href={link.href} target="_blank" rel="noreferrer" className="flex h-12 w-full items-center justify-center rounded-xl bg-got font-display font-bold text-white no-underline">💬 {link.label}</a>}
+      {saved && (
+        <button onClick={() => openCustomer(saved.id)} className="card flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-mist">
+          <span><b>{saved.name}</b> · total baaki <span className="font-mono font-semibold text-due">{rs(saved.balance)}</span></span>
+          <span className="font-display font-bold text-navy underline">Khata dekho</span>
+        </button>
+      )}
+      {queue.length > 0 && (
+        <div className="card w-full p-3 text-left">
+          <div className="eyebrow mb-2">Offline mein boli gayi entries ({queue.length})</div>
+          {queue.map((q, i) => (
+            <button key={i} disabled={busy} onClick={() => { setQueue((x) => x.filter((_, j) => j !== i)); start(q) }} className="mb-1 block w-full truncate rounded-lg border border-line px-3 py-2 text-left text-sm hover:bg-mist">▶ {q}</button>
+          ))}
+        </div>
+      )}
+      {!micOk && (
+        <div className="w-full rounded-xl border border-gold bg-gold/15 p-3 text-left text-sm">
+          {canListen
+            ? <>🎤 Microphone blocked. Chrome address bar mein 🔒 icon → <b>Microphone → Allow</b> karke page reload kariye. Tab tak neeche ke sample ya typing se chalaiye.</>
+            : <>Yeh browser voice input support nahi karta. Chrome use kariye, ya neeche ke sample / typing se chalaiye.</>}
+        </div>
+      )}
+
+      <div className="flex w-full flex-wrap items-center justify-center gap-2">
+        {shopOpen && <button disabled={busy} onClick={() => start('kya bhool raha hoon')} className="chip border-navy text-navy hover:bg-mist disabled:opacity-50">🤔 Kya bhool raha hoon?</button>}
+        {micOk && <label className="chip flex cursor-pointer items-center gap-2 border-line bg-white text-navy">
+          <input type="checkbox" checked={handsFree} onChange={(e) => setHandsFree(e.target.checked)} className="size-4 accent-[#202C43]" />
+          Hands-free “Bol Khata”{handsFree && phase === 'idle' ? ' · sun rahi hoon' : ''}
+        </label>}
       </div>
-    </section>
+      <form onSubmit={(e) => { e.preventDefault(); if (typed.trim()) { reply(typed.trim()); setTyped('') } }} className="flex h-12 w-full items-center gap-2 rounded-[10px] border border-line bg-white pl-3.5 pr-1.5">
+        <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Ya yahan likhiye…" aria-label="Type a transaction" className="min-w-0 flex-1 bg-transparent outline-none" />
+        <button className="h-9 rounded-lg bg-navy px-4 font-display text-sm font-bold text-white">Bhejo</button>
+      </form>
+      {!busy && !confirming && (
+        <div className="flex w-full flex-col items-center gap-3">
+          <div className="eyebrow">Aise bolke dekho</div>
+          <div className="flex flex-col items-stretch gap-2 self-stretch md:flex-row md:flex-wrap md:justify-center md:self-auto">
+            {SAMPLES.map((s) => <button key={s} onClick={() => start(s)} className="min-h-11 rounded-xl border border-line bg-white px-4 py-2 text-left text-[15px] hover:bg-mist">“{s}”</button>)}
+          </div>
+        </div>
+      )}
+    </div>
   )
 }
 
-function Customers({ tick, open, onCreated }: { tick: number; open: (id: number) => void; onCreated: () => void }) {
+function Chips<T extends string>({ value, set, opts }: { value: T; set: (v: T) => void; opts: [T, string][] }) {
+  return (
+    <div className="flex gap-2">
+      {opts.map(([k, l]) => <button key={k} onClick={() => set(k)} className={`chip ${value === k ? 'border-navy bg-navy text-white' : 'border-line bg-white text-navy'}`}>{l}</button>)}
+    </div>
+  )
+}
+
+function Customers({ tick, open, onCreated, total }: { tick: number; open: (id: number) => void; onCreated: () => void; total?: number }) {
   const [q, setQ] = useState('')
   const [list, setList] = useState<Customer[]>([])
   const [adding, setAdding] = useState(false)
+  const [f, setF] = useState<'all' | 'due' | 'clear'>('all')
   useEffect(() => { const t = setTimeout(() => api.customers(q).then(setList), 200); return () => clearTimeout(t) }, [q, tick])
+  const rows = list.filter((c) => f === 'all' || (f === 'due' ? c.balance > 0 : c.balance <= 0))
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold">Customers</h1>
-        <button onClick={() => setAdding(!adding)} className="rounded-xl bg-brand px-4 py-2 font-semibold text-white">+ Add</button>
+    <div className="flex flex-col gap-4 md:gap-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 md:gap-4">
+        <label className="flex h-12 w-full items-center gap-2.5 rounded-[10px] border border-line bg-white px-3.5 md:w-[380px]">
+          <Icon n="search" className="size-[18px] flex-none text-muted" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Grahak ka naam" aria-label="Search customers" className="min-w-0 flex-1 bg-transparent outline-none" />
+        </label>
+        <div className="flex flex-wrap gap-2">
+          <Chips value={f} set={setF} opts={[['all', 'Sab'], ['due', 'Baaki'], ['clear', 'Clear']]} />
+          <button onClick={() => setAdding(!adding)} className="chip border-due bg-due text-white">+ Naya grahak</button>
+        </div>
       </div>
       {adding && <AddCustomer done={() => { setAdding(false); onCreated() }} />}
-      <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="🔍 Search by name…" aria-label="Search customers" className="card w-full px-4 py-3 text-lg outline-none focus:ring-2 focus:ring-brand/30" />
-      <ul className="card divide-y divide-slate-100 overflow-hidden">
-        {list.map((c) => (
-          <li key={c.id}>
-            <button onClick={() => open(c.id)} className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-slate-50">
-              <div className="flex min-w-0 items-center gap-3">
-                <div className={`grid size-10 shrink-0 place-items-center rounded-full font-bold ${AV[c.id % AV.length]}`}>{c.name.split(' ').map((w) => w[0]).slice(0, 2).join('')}</div>
-                <div className="min-w-0"><div className="truncate font-semibold">{c.name}</div><div className="text-sm text-slate-500">{c.last_activity ? when(c.last_activity) : 'No entries yet'}</div></div>
-              </div>
-              <div className={`text-lg font-bold ${c.balance > 0 ? 'text-due' : 'text-got'}`}>{rs(c.balance)}<div className="text-right text-xs font-normal text-slate-400">{c.balance > 0 ? 'baaki' : c.balance < 0 ? 'advance' : 'clear'}</div></div>
-            </button>
-          </li>
-        ))}
-        {!list.length && <li className="p-6 text-center text-slate-500">Koi grahak nahi mila</li>}
-      </ul>
+      <div>
+        <div className="eyebrow hidden grid-cols-[minmax(0,2fr)_minmax(0,1.2fr)_minmax(0,1fr)_180px] gap-4 border-b-2 border-ink pb-2.5 tracking-[0.12em] md:grid">
+          <div>Grahak</div><div>Phone</div><div>Last entry</div><div className="text-right">Hisaab</div>
+        </div>
+        <ul className="border-t-2 border-ink md:border-t-0">
+          {rows.map((c) => {
+            const due = c.balance > 0
+            const tg = due ? { tag: 'BAAKI', cls: 'bg-due-soft text-due', text: 'text-due' } : c.balance < 0 ? { tag: 'ADVANCE', cls: 'bg-got-soft text-got', text: 'text-got' } : { tag: 'CLEAR', cls: 'bg-mist text-navy', text: 'text-navy' }
+            return (
+              <li key={c.id}>
+                <button onClick={() => open(c.id)} className="grid min-h-16 w-full grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-3 border-b border-line text-left hover:bg-white/60 md:grid-cols-[minmax(0,2fr)_minmax(0,1.2fr)_minmax(0,1fr)_180px] md:gap-4">
+                  <div className="flex items-center gap-3">
+                    <span className="grid size-10 flex-none place-items-center rounded-full bg-mist font-display text-sm font-extrabold text-navy">{initials(c.name)}</span>
+                    <span className="hidden truncate text-[17px] font-semibold md:block">{c.name}</span>
+                  </div>
+                  <div className="min-w-0 md:hidden"><div className="truncate font-semibold">{c.name}</div><div className="text-[13px] text-muted">{c.last_activity ? when(c.last_activity) : 'Abhi koi entry nahi'}</div></div>
+                  <div className="hidden font-mono text-[15px] text-muted md:block">{c.phone || '—'}</div>
+                  <div className="hidden text-[15px] text-muted md:block">{c.last_activity ? when(c.last_activity) : '—'}</div>
+                  <div className="flex flex-col items-end gap-1 md:flex-row md:items-center md:justify-end md:gap-2.5">
+                    <span className={`tag order-2 text-[10px] md:order-1 md:text-[11px] ${tg.cls}`}>{tg.tag}</span>
+                    <span className={`order-1 font-mono font-semibold md:order-2 md:text-[17px] ${tg.text}`}>{rs(c.balance)}</span>
+                  </div>
+                </button>
+              </li>
+            )
+          })}
+          {!rows.length && <li className="p-6 text-center text-muted">Koi grahak nahi mila</li>}
+        </ul>
+        {total !== undefined && (
+          <div className="-mt-px flex justify-between gap-4 border-t-2 border-ink pt-3.5">
+            <div className="eyebrow tracking-[0.12em]">Total due</div>
+            <div className="font-mono text-[19px] font-bold text-navy">{rs(total)}</div>
+          </div>
+        )}
+      </div>
     </div>
   )
 }
@@ -510,14 +598,14 @@ function AddCustomer({ done }: { done: () => void }) {
     e.preventDefault()
     api.createCustomer({ name: f.name, phone: f.phone || undefined, opening_balance: Number(f.opening_balance || 0) }).then(done).catch((e) => setErr(e.message))
   }
-  const cls = 'rounded-xl border border-black/10 bg-white px-3 py-2 outline-none focus:border-brand'
+  const cls = 'h-11 rounded-[10px] border border-line bg-white px-3 outline-none focus:border-navy'
   return (
-    <form onSubmit={submit} className="grid gap-2 rounded-2xl bg-brand-soft p-4 sm:grid-cols-4">
-      <input required className={cls} placeholder="Name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
+    <form onSubmit={submit} className="card grid gap-2 p-4 sm:grid-cols-4">
+      <input required className={cls} placeholder="Naam" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
       <input className={cls} placeholder="Phone (optional)" inputMode="tel" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} />
-      <input className={cls} placeholder="Opening balance ₹" type="number" min="0" step="any" value={f.opening_balance} onChange={(e) => setF({ ...f, opening_balance: e.target.value })} />
-      <button className="rounded-xl bg-brand py-2 font-semibold text-white">Save</button>
-      {err && <p className="text-sm text-red-700 sm:col-span-4">{err}</p>}
+      <input className={cls} placeholder="Purana baaki ₹" type="number" min="0" step="any" value={f.opening_balance} onChange={(e) => setF({ ...f, opening_balance: e.target.value })} />
+      <button className="btn-red">Save karo</button>
+      {err && <p className="text-sm text-due sm:col-span-4">{err}</p>}
     </form>
   )
 }
@@ -526,24 +614,29 @@ function CustomerDetail({ id, tick, back }: { id: number; tick: number; back: ()
   const [c, setC] = useState<(Customer & { transactions: Tx[] }) | null>(null)
   const [remindLink, setRemindLink] = useState('')
   useEffect(() => { api.customer(id).then(setC); api.remind(id).then((r) => setRemindLink(r.link)).catch(() => {}) }, [id, tick])
-  if (!c) return <p>Loading…</p>
+  if (!c) return <p className="text-muted">Loading…</p>
   const credit = c.transactions.filter((t) => t.type === 'CREDIT').reduce((s, t) => s + t.amount, 0)
   const paid = c.transactions.filter((t) => t.type === 'PAYMENT').reduce((s, t) => s + t.amount, 0)
   return (
-    <div className="space-y-4">
-      <button onClick={back} className="text-brand font-medium">← All customers</button>
-      <div><h1 className="text-2xl font-bold">{c.name}</h1>{c.phone && <p className="text-slate-500">📞 {c.phone}</p>}
-        {c.balance > 0 && remindLink && <a href={remindLink} target="_blank" rel="noreferrer" className="mt-2 inline-block rounded-xl bg-[#25D366] px-4 py-2 font-semibold text-white">💬 WhatsApp reminder bhejein</a>}</div>
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="Opening balance" value={rs(c.opening_balance)} />
-        <Stat label="Udhaar diya" value={rs(credit)} tone="due" />
-        <Stat label="Payment mila" value={rs(paid)} tone="got" />
-        <Stat label="Outstanding" value={rs(c.balance)} tone={c.balance > 0 ? 'due' : 'got'} />
+    <div className="flex flex-col gap-6">
+      <button onClick={back} className="self-start font-display font-bold text-navy underline">← Saare grahak</button>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-4">
+          <span className="grid size-16 place-items-center rounded-full bg-navy font-display text-2xl font-black tracking-[-0.04em] text-gold">{initials(c.name)}</span>
+          <div><h2 className="font-display text-[26px] font-bold tracking-[-0.02em] text-navy">{c.name}</h2>{c.phone && <p className="font-mono text-muted">{c.phone}</p>}</div>
+        </div>
+        {c.balance > 0 && remindLink && <a href={remindLink} target="_blank" rel="noreferrer" className="flex h-11 items-center rounded-xl bg-got px-5 font-display font-bold text-white no-underline">💬 WhatsApp reminder bhejo</a>}
       </div>
-      <section className="card p-4">
-        <h2 className="font-semibold">Ledger</h2>
-        <ul className="divide-y divide-black/5">{c.transactions.map((t) => <TxRow key={t.id} t={t} showName={false} />)}</ul>
-        {!c.transactions.length && <p className="py-6 text-center text-slate-500">Abhi koi entry nahi</p>}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-6">
+        <Stat label="Purana baaki" value={rs(c.opening_balance)} />
+        <Stat label="Udhaar diya" value={rs(credit)} kind="due" />
+        <Stat label="Payment mila" value={rs(paid)} kind="got" />
+        <Stat label="Abhi baaki" value={rs(c.balance)} kind="gold" />
+      </div>
+      <section>
+        <SectionHead title="Khata" />
+        <ul>{c.transactions.map((t) => <TxRow key={t.id} t={t} showName={false} />)}</ul>
+        {!c.transactions.length && <p className="py-6 text-center text-muted">Abhi koi entry nahi</p>}
       </section>
     </div>
   )
@@ -551,29 +644,42 @@ function CustomerDetail({ id, tick, back }: { id: number; tick: number; back: ()
 
 function Transactions({ tick }: { tick: number }) {
   const [list, setList] = useState<Tx[]>([])
+  const [f, setF] = useState<'all' | 'CREDIT' | 'PAYMENT'>('all')
   useEffect(() => { api.transactions().then(setList) }, [tick])
+  const day = (iso: string) => when(iso).split(', ')[0]
+  const rows = list.filter((t) => f === 'all' || t.type === f)
   return (
-    <div className="space-y-4">
-      <h1 className="text-2xl font-bold">Transactions</h1>
-      <ul className="card divide-y divide-slate-100 px-4">{list.map((t) => <TxRow key={t.id} t={t} />)}</ul>
+    <div className="flex flex-col gap-4">
+      <Chips value={f} set={setF} opts={[['all', 'Sab'], ['CREDIT', 'Udhaar'], ['PAYMENT', 'Jama']]} />
+      <ul>
+        {rows.map((t, i) => (
+          <li key={t.id} className="list-none">
+            {(i === 0 || day(rows[i - 1].created_at) !== day(t.created_at)) &&
+              <div className="border-b-2 border-ink pb-1.5 pt-4 font-display text-base font-bold tracking-[-0.02em] text-navy md:pb-2.5 md:pt-5 md:text-[19px]">{day(t.created_at)}</div>}
+            <ul><TxRow t={t} clock /></ul>
+          </li>
+        ))}
+      </ul>
+      {!rows.length && <p className="py-6 text-center text-muted">Koi entry nahi</p>}
     </div>
   )
 }
 
-function Settings({ lang, setLang }: { lang: Lang; setLang: (l: Lang) => void }) {
+function Settings({ lang, setLang, shopOpen, busy, onClose }: { lang: Lang; setLang: (l: Lang) => void; shopOpen: boolean | null; busy: boolean; onClose: () => void }) {
   return (
-    <div className="max-w-lg space-y-4">
-      <h1 className="text-2xl font-bold">Settings</h1>
-      <fieldset className="space-y-2 card p-4">
-        <legend className="px-1 font-semibold">Bhasha / Language</legend>
-        {(Object.keys(LANGS) as Lang[]).map((k) => (
-          <label key={k} className={`flex cursor-pointer items-center gap-3 rounded-xl p-3 ${lang === k ? 'bg-brand-soft' : ''}`}>
-            <input type="radio" name="lang" checked={lang === k} onChange={() => setLang(k)} className="accent-brand size-5" />
-            <span className="text-lg">{LANGS[k].label}</span>
-          </label>
-        ))}
-        <p className="text-sm text-slate-500">Hindi listens in Devanagari (hi-IN); Hinglish listens as Indian English (en-IN). Replies are spoken in Hindi.</p>
-      </fieldset>
+    <div className="grid items-start gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)] md:gap-6">
+      <div className="flex flex-col gap-4">
+        <section className="card flex flex-col gap-4 p-4 md:p-6">
+          <div><h2 className="font-display text-[19px] font-semibold text-navy">Bhasha</h2><p className="text-[15px] text-muted">App aur awaaz, dono isi bhasha mein</p></div>
+          <div className="flex flex-wrap gap-2">
+            {(Object.keys(LANGS) as Lang[]).map((k) => (
+              <button key={k} onClick={() => setLang(k)} aria-pressed={lang === k} className={`chip h-11 px-[18px] text-[15px] ${lang === k ? 'border-navy bg-navy text-white' : 'border-line bg-white text-navy'}`}>{LANGS[k].label}</button>
+            ))}
+          </div>
+          <p className="text-sm text-muted">Hindi Devanagari mein sunti hai (hi-IN); Hinglish Indian English mein (en-IN). Jawab Hindi mein bolti hai.</p>
+        </section>
+        {shopOpen && <button disabled={busy} onClick={onClose} className="btn-line self-start"><Icon n="power" />Dukaan band karo</button>}
+      </div>
       <VoiceLock lang={lang} />
     </div>
   )
@@ -609,19 +715,23 @@ function VoiceLock({ lang }: { lang: Lang }) {
     setMsg(sc <= prof.threshold ? `✅ Maalik ki awaaz (score ${sc.toFixed(2)} ≤ ${prof.threshold.toFixed(2)})` : `⛔ Doosri awaaz (score ${sc.toFixed(2)} > ${prof.threshold.toFixed(2)})`)
   }
   return (
-    <section className="card space-y-3 p-4">
-      <h2 className="font-semibold">🔒 Owner voice lock</h2>
-      <p className="text-sm text-slate-600">Sirf maalik ki awaaz se entry. Teen baar yeh line boliye: <i>“{ENROLL_LINE}”</i></p>
-      {!canListen && <p className="text-sm text-amber-700">Is browser mein mic nahi chalta. Chrome use kariye.</p>}
-      <div className="flex flex-wrap gap-2">
-        <button disabled={rec || !canListen} onClick={addSample} className="rounded-xl bg-brand px-4 py-2 font-semibold text-white disabled:opacity-50">
-          {prof ? 'Dobara record karein' : `Sample record karein (${prints.length}/3)`}
-        </button>
-        {prof && <button disabled={rec} onClick={test} className="rounded-xl bg-black/5 px-4 py-2 font-semibold">Test my voice</button>}
-        {prof && <button disabled={rec} onClick={() => { VP.saveProfile(null); setProf(null); setMsg('Voice lock band.') }} className="rounded-xl bg-black/5 px-4 py-2 font-semibold">Lock band karein</button>}
+    <section className="card flex flex-col gap-4 p-4 md:p-6">
+      <div className="flex items-start justify-between gap-4">
+        <div><h2 className="font-display text-[19px] font-semibold text-navy">Owner voice lock</h2>
+          <p className="text-[15px] text-muted">Sirf maalik ki awaaz se entry · {prof ? 'On' : 'Off'}</p></div>
+        <span className={`relative h-8 w-14 flex-none rounded-full transition-colors ${prof ? 'bg-got' : 'bg-line'}`} aria-hidden>
+          <span className={`absolute left-1 top-1 size-6 rounded-full bg-white transition-transform duration-200 ${prof ? 'translate-x-6' : ''}`} />
+        </span>
       </div>
-      {msg && <p className="rounded-xl bg-brand-soft px-3 py-2 text-sm">{msg}</p>}
-      <p className="text-xs text-slate-500">Sirf is phone/browser par save hota hai. Yeh halka check hai: shor mein kabhi galat mana kar sakta hai, aur recording se dhokha ho sakta hai. Screen ke buttons aur typing lock se bahar hain (phone maalik ke paas hai).</p>
+      <p className="text-[15px]">Teen baar yeh line boliye: <i>“{ENROLL_LINE}”</i></p>
+      {!canListen && <p className="text-sm text-due">Is browser mein mic nahi chalta. Chrome use kariye.</p>}
+      <div className="flex flex-wrap gap-2">
+        <button disabled={rec || !canListen} onClick={addSample} className="btn-red">{prof ? 'Dobara record karo' : `Sample record karo (${prints.length}/3)`}</button>
+        {prof && <button disabled={rec} onClick={test} className="btn-line">Meri awaaz test karo</button>}
+        {prof && <button disabled={rec} onClick={() => { VP.saveProfile(null); setProf(null); setMsg('Voice lock band.') }} className="btn-line">Lock band karo</button>}
+      </div>
+      {msg && <p className="rounded-[10px] bg-mist px-3 py-2 text-sm text-navy">{msg}</p>}
+      <p className="text-xs text-muted">Sirf is phone/browser par save hota hai. Yeh halka check hai: shor mein kabhi galat mana kar sakta hai, aur recording se dhokha ho sakta hai. Screen ke buttons aur typing lock se bahar hain (phone maalik ke paas hai).</p>
     </section>
   )
 }
@@ -630,34 +740,35 @@ function Notes({ tick, onChange }: { tick: number; onChange: () => void }) {
   const [d, setD] = useState<{ notes: Note[]; missed_report: string; forgot: string[] } | null>(null)
   const load = useCallback(() => { api.notes().then(setD) }, [])
   useEffect(load, [load, tick])
-  if (!d) return <p>Loading…</p>
+  if (!d) return <p className="text-muted">Loading…</p>
   const open = d.notes.filter((n) => !n.done)
   const day = (iso: string | null) => (iso ? new Date(iso + 'T00:00').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' }) : 'Kabhi bhi')
   return (
-    <div className="space-y-4">
-      <h1 className="text-2xl font-bold">Yaad 🧠</h1>
-      <section className="card p-4">
-        <h2 className="mb-2 font-semibold">🤔 Kya bhool raha hoon?</h2>
-        {d.forgot.length ? <ol className="list-decimal space-y-1 pl-5">{d.forgot.map((x, i) => <li key={i}>{x}</li>)}</ol> : <p className="text-slate-500">Sab theek hai, kuch pending nahi.</p>}
-      </section>
-      <section className="card p-4">
-        <h2 className="mb-1 font-semibold">📦 Maal khatam: kya maanga gaya</h2>
-        <p className="text-slate-700">{d.missed_report}</p>
-      </section>
-      <section className="card p-4">
-        <h2 className="font-semibold">Reminders ({open.length})</h2>
-        <ul className="divide-y divide-black/5">
+    <div className="flex flex-col gap-6">
+      <div className="grid gap-4 md:grid-cols-2 md:gap-6">
+        <section className="rounded-xl bg-navy p-4 text-white md:p-6">
+          <div className="eyebrow mb-3 !text-mist">Kya bhool raha hoon?</div>
+          {d.forgot.length ? <ol className="list-decimal space-y-1.5 pl-5 text-[17px]">{d.forgot.map((x, i) => <li key={i}>{x}</li>)}</ol> : <p className="text-mist">Sab theek hai, kuch pending nahi.</p>}
+        </section>
+        <section className="card p-4 md:p-6">
+          <div className="eyebrow mb-3">Maal khatam · kya maanga gaya</div>
+          <p className="text-[17px]">{d.missed_report}</p>
+        </section>
+      </div>
+      <section>
+        <SectionHead title={`Reminders (${open.length})`} />
+        <ul>
           {open.map((n) => (
-            <li key={n.id} className="flex items-center justify-between gap-3 py-3">
+            <li key={n.id} className="flex min-h-16 items-center justify-between gap-3 border-b border-line py-2">
               <div className="min-w-0">
-                <div className="font-medium">{n.kind === 'missed' ? `📦 ${n.customer_name ?? 'Grahak'} ne ${n.item ?? 'maal'} maanga` : n.text}</div>
-                <div className="text-sm text-slate-500">{day(n.due)}{n.customer_name && n.kind === 'todo' ? ` · ${n.customer_name}` : ''}</div>
+                <div className="font-semibold">{n.kind === 'missed' ? `${n.customer_name ?? 'Grahak'} ne ${n.item ?? 'maal'} maanga` : n.text}</div>
+                <div className="text-sm text-muted"><span className={`tag mr-2 text-[10px] ${n.kind === 'missed' ? 'bg-gold/30 text-navy' : 'bg-mist text-navy'}`}>{n.kind === 'missed' ? 'MAAL' : 'YAAD'}</span>{day(n.due)}{n.customer_name && n.kind === 'todo' ? ` · ${n.customer_name}` : ''}</div>
               </div>
-              <button onClick={() => api.noteDone(n.id).then(() => { load(); onChange() })} className="shrink-0 rounded-xl bg-brand-soft px-3 py-1.5 text-sm font-semibold text-brand">✓ Ho gaya</button>
+              <button onClick={() => api.noteDone(n.id).then(() => { load(); onChange() })} className="btn-line h-10 flex-none px-3 text-sm">✓ Ho gaya</button>
             </li>
           ))}
         </ul>
-        {!open.length && <p className="py-6 text-center text-slate-500">Koi reminder nahi. Boliye: “Kal Mohan ko paise dene hain”</p>}
+        {!open.length && <p className="py-6 text-center text-muted">Koi reminder nahi. Boliye: “Kal Mohan ko paise dene hain”</p>}
       </section>
     </div>
   )

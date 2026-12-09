@@ -1,0 +1,641 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<meta name="design_doc_mode" content="canvas">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800;900&amp;family=Hind:wght@400;500;600;700&amp;family=IBM+Plex+Mono:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0;background:#EDE6D5;font-family:"Hind",sans-serif;color:#282824;-webkit-font-smoothing:antialiased}
+a{color:#202C43;text-decoration:underline}a:hover{color:#D84C38}
+button,input{font-family:inherit}
+button:focus-visible,input:focus-visible{outline:3px solid #202C43;outline-offset:2px}
+@keyframes bkPulse{0%{transform:scale(1);opacity:.8}100%{transform:scale(1.6);opacity:0}}
+</style>
+</helmet>
+<div style="min-height:100vh;padding:56px;box-sizing:border-box;display:flex;flex-direction:column;gap:32px">
+<div style="display:flex;align-items:flex-end;justify-content:space-between;gap:24px;flex-wrap:wrap;max-width:1760px">
+<div style="display:flex;flex-direction:column;gap:6px">
+<div style="font:700 12px 'Archivo',sans-serif;letter-spacing:0.14em;text-transform:uppercase;color:#4A5570;white-space:nowrap">Brand &amp; UI guidelines v1.0 · Android + Web</div>
+<div style="font:900 56px/1 'Archivo',sans-serif;letter-spacing:-0.055em;color:#202C43">BolKhata<span style="color:#D84C38">.</span></div>
+<div style="font:500 17px 'Hind',sans-serif;color:#4A5570">Dukaan chale. Hisaab sambhale.</div>
+</div>
+<div style="font:400 16px/1.5 'Hind',sans-serif;color:#4A5570;max-width:420px;text-wrap:pretty">Both screens share one khata. Open or close the dukaan, speak an entry, or switch sections on either — the other follows.</div>
+</div>
+
+<div style="display:flex;gap:56px;align-items:flex-start;flex-wrap:wrap">
+
+<!-- WEB -->
+<div style="display:flex;flex-direction:column;gap:12px">
+<div style="font:700 12px 'Archivo',sans-serif;letter-spacing:0.14em;text-transform:uppercase;color:#4A5570">Web app · 1280</div>
+<div style="position:relative;width:1280px;height:820px;border-radius:12px;overflow:hidden;border:1px solid #DAD6CB;background:#F5F0E4">
+
+<div style="position:absolute;inset:0;display:grid;grid-template-columns:240px minmax(0,1fr);background:#F5F0E4;opacity:{{ openOp }};transition:opacity 260ms cubic-bezier(0.2,0,0,1)">
+<aside style="border-right:1px solid #DAD6CB;display:flex;flex-direction:column;padding:24px 16px;gap:24px">
+<div style="padding:4px 8px;font:900 24px/1 'Archivo',sans-serif;letter-spacing:-0.055em;color:#202C43">BolKhata<span style="color:#D84C38">.</span></div>
+<button onClick="{{ goTalk }}" style="display:flex;align-items:center;justify-content:center;gap:8px;height:44px;border-radius:12px;border:none;background:#D84C38;color:#FFFFFF;font:700 15px 'Archivo',sans-serif;cursor:pointer" style-hover="background:#C4432F">
+<svg width="18" height="18" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2.25;stroke-linecap:round;stroke-linejoin:round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><path d="M12 19v3"></path></svg>Bolke entry karo</button>
+<nav style="display:flex;flex-direction:column;gap:4px">
+<button onClick="{{ goOverview }}" style="display:flex;align-items:center;gap:12px;height:44px;padding:0 12px;border-radius:12px;border:none;background:{{ nOverview.bg }};color:{{ nOverview.fg }};font:600 15px 'Archivo',sans-serif;cursor:pointer">
+<svg width="18" height="18" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2.25;stroke-linecap:round;stroke-linejoin:round"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"></path><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg>Home</button>
+<button onClick="{{ goTalk }}" style="display:flex;align-items:center;gap:12px;height:44px;padding:0 12px;border-radius:12px;border:none;background:{{ nTalk.bg }};color:{{ nTalk.fg }};font:600 15px 'Archivo',sans-serif;cursor:pointer">
+<svg width="18" height="18" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2.25;stroke-linecap:round;stroke-linejoin:round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><path d="M12 19v3"></path></svg>Bolo</button>
+<button onClick="{{ goCustomers }}" style="display:flex;align-items:center;gap:12px;height:44px;padding:0 12px;border-radius:12px;border:none;background:{{ nCustomers.bg }};color:{{ nCustomers.fg }};font:600 15px 'Archivo',sans-serif;cursor:pointer">
+<svg width="18" height="18" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2.25;stroke-linecap:round;stroke-linejoin:round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M22 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>Khata</button>
+<button onClick="{{ goTxns }}" style="display:flex;align-items:center;gap:12px;height:44px;padding:0 12px;border-radius:12px;border:none;background:{{ nTxns.bg }};color:{{ nTxns.fg }};font:600 15px 'Archivo',sans-serif;cursor:pointer">
+<svg width="18" height="18" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2.25;stroke-linecap:round;stroke-linejoin:round"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"></path><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"></path><path d="M12 17.5v-11"></path></svg>Hisab</button>
+<button onClick="{{ goProfile }}" style="display:flex;align-items:center;gap:12px;height:44px;padding:0 12px;border-radius:12px;border:none;background:{{ nProfile.bg }};color:{{ nProfile.fg }};font:600 15px 'Archivo',sans-serif;cursor:pointer">
+<svg width="18" height="18" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2.25;stroke-linecap:round;stroke-linejoin:round"><circle cx="12" cy="8" r="5"></circle><path d="M20 21a8 8 0 0 0-16 0"></path></svg>Profile</button>
+</nav>
+<div style="margin-top:auto;display:flex;flex-direction:column;gap:12px;padding:16px;border-radius:12px;background:#FFFFFF;border:1px solid #DAD6CB">
+<div style="display:flex;flex-direction:column;gap:4px">
+<div style="font:700 12px 'Archivo',sans-serif;letter-spacing:0.12em;text-transform:uppercase;color:#4A5570">Sharma General Store</div>
+<div style="display:flex;align-items:center;gap:6px;font:500 14px 'Hind',sans-serif;color:#26765C"><span style="width:8px;height:8px;border-radius:999px;background:#26765C"></span>Khuli hai · 8:30 am se</div>
+</div>
+<button onClick="{{ closeShop }}" style="display:flex;align-items:center;justify-content:center;gap:8px;height:44px;border-radius:12px;border:2px solid #202C43;background:transparent;color:#202C43;font:700 14px 'Archivo',sans-serif;cursor:pointer" style-hover="background:#D9E2E5">
+<svg width="16" height="16" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2.25;stroke-linecap:round;stroke-linejoin:round"><path d="M12 2v10"></path><path d="M18.4 6.6a9 9 0 1 1-12.77.04"></path></svg>Dukaan band karo</button>
+</div>
+</aside>
+
+<main style="display:flex;flex-direction:column;min-width:0;min-height:0">
+<header style="display:flex;align-items:center;justify-content:space-between;gap:24px;padding:24px 32px;border-bottom:1px solid #DAD6CB">
+<div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:4px">
+<div style="font:700 12px 'Archivo',sans-serif;letter-spacing:0.14em;text-transform:uppercase;color:#4A5570;white-space:nowrap">{{ eyebrow }}</div>
+<div style="font:800 40px/1.05 'Archivo',sans-serif;letter-spacing:-0.025em;color:#202C43">{{ title }}</div>
+</div>
+<div style="flex:none;display:flex;align-items:center;gap:12px">
+<div style="white-space:nowrap;padding:6px 8px;border-radius:4px;background:#D9E2E5;color:#202C43;font:800 12px 'Archivo',sans-serif;letter-spacing:0.1em">09 DEC 2026</div>
+<sc-if value="{{ notTalk }}" hint-placeholder-val="{{ true }}">
+<button onClick="{{ goTalk }}" style="display:flex;align-items:center;gap:8px;height:44px;padding:0 18px;border-radius:12px;border:none;background:#202C43;color:#FFFFFF;font:700 15px 'Archivo',sans-serif;cursor:pointer;box-shadow:0 6px 16px rgba(32,44,67,0.22)">
+<svg width="18" height="18" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2.25;stroke-linecap:round;stroke-linejoin:round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><path d="M12 19v3"></path></svg>Bolo</button>
+</sc-if>
+</div>
+</header>
+<div style="flex:1;overflow:auto;padding:32px">
+
+<sc-if value="{{ isTalk }}" hint-placeholder-val="{{ false }}">
+<div style="max-width:640px;margin:0 auto;display:flex;flex-direction:column;align-items:center;text-align:center;gap:24px;padding-top:16px">
+<sc-if value="{{ talkNotParsed }}" hint-placeholder-val="{{ true }}">
+<div style="width:100%;display:flex;flex-direction:column;align-items:center;gap:24px">
+<div style="width:100%;display:flex;flex-direction:column;gap:12px;align-items:center">
+<div style="font:800 44px/1.12 'Archivo',sans-serif;letter-spacing:-0.03em;color:#202C43;text-wrap:balance">Aap bolo, khata likhega.</div>
+<div style="font:400 17px/1.6 'Hind',sans-serif;color:#4A5570;max-width:460px;text-wrap:pretty">Rakam, grahak ka naam, aur udhaar ya jama. Hindi ya Hinglish, jaise aap bolte ho.</div>
+</div>
+<button onClick="{{ micTap }}" style="position:relative;width:136px;height:136px;border-radius:999px;border:none;background:{{ micBg }};color:#FFFFFF;display:grid;place-items:center;cursor:pointer;box-shadow:0 6px 16px rgba(32,44,67,0.22);transition:background 200ms">
+{{ rings }}
+<svg width="48" height="48" viewBox="0 0 24 24" style="position:relative;fill:none;stroke:currentColor;stroke-width:2.25;stroke-linecap:round;stroke-linejoin:round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><path d="M12 19v3"></path></svg>
+</button>
+<div style="font:500 15px 'Hind',sans-serif;color:#4A5570">{{ micLabel }}</div>
+<sc-if value="{{ isListening }}" hint-placeholder-val="{{ false }}">
+<div style="font:500 24px/1.35 'Hind',sans-serif;color:#4A5570;max-width:540px">“{{ current.text }}”</div>
+</sc-if>
+<sc-if value="{{ isIdle }}" hint-placeholder-val="{{ true }}">
+<div style="display:flex;flex-direction:column;align-items:center;gap:12px">
+<div style="font:700 12px 'Archivo',sans-serif;letter-spacing:0.14em;text-transform:uppercase;color:#4A5570">Aise bolke dekho</div>
+<div style="display:flex;flex-wrap:wrap;justify-content:center;gap:8px">
+<sc-for list="{{ phrases }}" as="p" hint-placeholder-count="3">
+<button onClick="{{ p.onClick }}" style="min-height:44px;padding:8px 16px;border-radius:12px;border:1px solid #DAD6CB;background:#FFFFFF;color:#282824;font:400 15px 'Hind',sans-serif;cursor:pointer" style-hover="background:#D9E2E5">“{{ p.text }}”</button>
+</sc-for>
+</div>
+</div>
+</sc-if>
+</div>
+</sc-if>
+<sc-if value="{{ isParsed }}" hint-placeholder-val="{{ false }}">
+<div style="width:100%;max-width:520px;display:flex;flex-direction:column;gap:20px;text-align:left">
+<div style="display:flex;flex-direction:column;gap:6px">
+<div style="font:700 12px 'Archivo',sans-serif;letter-spacing:0.14em;text-transform:uppercase;color:#4A5570">Aapne kaha</div>
+<div style="font:500 22px/1.4 'Hind',sans-serif;color:#282824">“{{ current.text }}”</div>
+</div>
+<div style="background:#FFFFFF;border:1px solid #DAD6CB;border-radius:12px;padding:24px;display:flex;flex-direction:column;gap:16px">
+<div style="display:flex;justify-content:space-between;align-items:center;gap:12px">
+<div style="padding:5px 8px;border-radius:4px;background:{{ current.tint }};color:{{ current.color }};font:800 12px 'Archivo',sans-serif;letter-spacing:0.1em">{{ current.tag }}</div>
+<div style="font:500 14px 'IBM Plex Mono',monospace;color:#4A5570">Aaj · abhi</div>
+</div>
+<div style="font:700 56px/1 'IBM Plex Mono',monospace;letter-spacing:-0.02em;color:{{ current.color }}">{{ current.amtSigned }}</div>
+<div style="display:flex;flex-direction:column;border-top:2px solid #282824">
+<div style="display:flex;justify-content:space-between;padding:12px 0;border-bottom:1px solid #DAD6CB;font:400 16px 'Hind',sans-serif"><span style="color:#4A5570">Grahak</span><span style="font-weight:600">{{ current.name }}</span></div>
+<div style="display:flex;justify-content:space-between;padding:12px 0;font:400 16px 'Hind',sans-serif"><span style="color:#4A5570">Note (optional)</span><span>{{ current.noteText }}</span></div>
+</div>
+</div>
+<div style="display:flex;gap:12px">
+<button onClick="{{ cancelTalk }}" style="height:44px;padding:0 20px;border-radius:12px;border:2px solid #202C43;background:transparent;color:#202C43;font:700 15px 'Archivo',sans-serif;cursor:pointer" style-hover="background:#D9E2E5">Dobara bolo</button>
+<button onClick="{{ saveTalk }}" style="flex:1;height:44px;padding:0 20px;border-radius:12px;border:none;background:#D84C38;color:#FFFFFF;font:700 15px 'Archivo',sans-serif;cursor:pointer" style-hover="background:#C4432F">Haan, save karo</button>
+</div>
+</div>
+</sc-if>
+</div>
+</sc-if>
+
+<sc-if value="{{ isOverview }}" hint-placeholder-val="{{ false }}">
+<div style="display:flex;flex-direction:column;gap:32px">
+<div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:24px">
+<div style="background:#FFFFFF;border:1px solid #DAD6CB;border-radius:12px;padding:24px;display:flex;flex-direction:column;gap:16px">
+<div style="font:700 12px 'Archivo',sans-serif;letter-spacing:0.12em;text-transform:uppercase;color:#4A5570">Aaj ka udhaar</div>
+<div style="font:700 36px/1 'IBM Plex Mono',monospace;letter-spacing:-0.02em;color:#D84C38">{{ s.todayUdhaar }}</div>
+<div style="font:500 14px 'Hind',sans-serif;color:#4A5570">{{ s.todayUdhaarN }} entries · Udhaar diya</div>
+</div>
+<div style="background:#FFFFFF;border:1px solid #DAD6CB;border-radius:12px;padding:24px;display:flex;flex-direction:column;gap:16px">
+<div style="font:700 12px 'Archivo',sans-serif;letter-spacing:0.12em;text-transform:uppercase;color:#4A5570">Aaj mila</div>
+<div style="font:700 36px/1 'IBM Plex Mono',monospace;letter-spacing:-0.02em;color:#26765C">{{ s.todayMila }}</div>
+<div style="font:500 14px 'Hind',sans-serif;color:#4A5570">{{ s.todayMilaN }} entries · Jama hua</div>
+</div>
+<div style="background:#FFFFFF;border:1px solid #DAD6CB;border-radius:12px;padding:24px;display:flex;flex-direction:column;gap:16px;align-items:flex-start">
+<div style="font:700 12px 'Archivo',sans-serif;letter-spacing:0.12em;text-transform:uppercase;color:#4A5570;white-space:nowrap">Kul baaki udhaar</div>
+<div style="padding:8px 16px;border-radius:999px;border:2px solid #202C43;background:#D7A83D;box-shadow:2px 2px 0 #202C43;transform:rotate(-4deg);font:700 30px/1 'IBM Plex Mono',monospace;color:#202C43">{{ s.totalBaki }}</div>
+<div style="font:500 14px 'Hind',sans-serif;color:#4A5570">{{ s.bakiN }} grahakon se lena hai</div>
+</div>
+<div style="background:#202C43;border-radius:12px;padding:24px;display:flex;flex-direction:column;gap:16px;color:#FFFFFF">
+<div style="font:700 12px 'Archivo',sans-serif;letter-spacing:0.12em;text-transform:uppercase;color:#D9E2E5">Grahak</div>
+<div style="font:900 56px/0.9 'Archivo',sans-serif;letter-spacing:-0.05em">{{ s.grahak }}</div>
+<div style="font:500 14px 'Hind',sans-serif;color:#D9E2E5">Khate mein</div>
+</div>
+</div>
+<div style="display:flex;flex-direction:column">
+<div style="display:flex;justify-content:space-between;align-items:center;padding-bottom:10px;border-bottom:2px solid #282824">
+<div style="font:700 26px 'Archivo',sans-serif;letter-spacing:-0.02em;color:#202C43">Recent transactions</div>
+<button onClick="{{ goTxns }}" style="border:none;background:none;color:#202C43;font:700 15px 'Archivo',sans-serif;cursor:pointer;height:40px;text-decoration:underline">Sab dekho</button>
+</div>
+<sc-for list="{{ recent }}" as="t" hint-placeholder-count="5">
+<div style="display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) 120px 100px 140px;gap:16px;align-items:center;min-height:64px;border-bottom:1px solid #DAD6CB">
+<div style="font:600 17px 'Hind',sans-serif">{{ t.name }}</div>
+<div style="font:400 16px 'Hind',sans-serif;color:#4A5570">{{ t.noteText }}</div>
+<div style="font:500 14px 'IBM Plex Mono',monospace;color:#4A5570">{{ t.when }}</div>
+<div><span style="padding:5px 8px;border-radius:4px;background:{{ t.tint }};color:{{ t.color }};font:800 11px 'Archivo',sans-serif;letter-spacing:0.1em">{{ t.tag }}</span></div>
+<div style="text-align:right;font:600 17px 'IBM Plex Mono',monospace;color:{{ t.color }}">{{ t.amtSigned }}</div>
+</div>
+</sc-for>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ isCustomers }}" hint-placeholder-val="{{ false }}">
+<div style="display:flex;flex-direction:column;gap:24px">
+<div style="display:flex;gap:16px;align-items:center;justify-content:space-between;flex-wrap:wrap">
+<div style="display:flex;align-items:center;gap:10px;height:48px;padding:0 6px 0 14px;border-radius:10px;background:#FFFFFF;border:1px solid #DAD6CB;width:380px;box-sizing:border-box">
+<svg width="18" height="18" viewBox="0 0 24 24" style="flex:none;fill:none;stroke:#4A5570;stroke-width:2.25;stroke-linecap:round"><circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path></svg>
+<input value="{{ q }}" onChange="{{ onQ }}" placeholder="Grahak ka naam" style="flex:1;min-width:0;border:none;background:transparent;outline:none;font:400 16px 'Hind',sans-serif;color:#282824">
+<div style="width:36px;height:36px;border-radius:999px;background:#202C43;color:#FFFFFF;display:grid;place-items:center"><svg width="16" height="16" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2.25;stroke-linecap:round;stroke-linejoin:round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path></svg></div>
+</div>
+<div style="display:flex;gap:8px">
+<sc-for list="{{ custChips }}" as="c" hint-placeholder-count="3">
+<button onClick="{{ c.onClick }}" style="height:40px;padding:0 16px;border-radius:999px;border:2px solid {{ c.border }};background:{{ c.bg }};color:{{ c.fg }};font:700 14px 'Archivo',sans-serif;cursor:pointer">{{ c.label }}</button>
+</sc-for>
+</div>
+</div>
+<div style="display:flex;flex-direction:column">
+<div style="display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1.2fr) minmax(0,1fr) 180px;gap:16px;padding-bottom:10px;border-bottom:2px solid #282824;font:700 12px 'Archivo',sans-serif;letter-spacing:0.12em;text-transform:uppercase;color:#4A5570"><div>Grahak</div><div>Phone</div><div>Last entry</div><div style="text-align:right">Hisaab</div></div>
+<sc-for list="{{ custRows }}" as="c" hint-placeholder-count="6">
+<div style="display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1.2fr) minmax(0,1fr) 180px;gap:16px;align-items:center;min-height:64px;border-bottom:1px solid #DAD6CB">
+<div style="display:flex;align-items:center;gap:12px"><div style="width:40px;height:40px;border-radius:999px;background:#D9E2E5;color:#202C43;display:grid;place-items:center;font:800 14px 'Archivo',sans-serif">{{ c.initials }}</div><div style="font:600 17px 'Hind',sans-serif">{{ c.name }}</div></div>
+<div style="font:400 15px 'IBM Plex Mono',monospace;color:#4A5570">{{ c.phone }}</div>
+<div style="font:400 15px 'Hind',sans-serif;color:#4A5570">{{ c.last }}</div>
+<div style="display:flex;align-items:center;justify-content:flex-end;gap:10px"><span style="padding:5px 8px;border-radius:4px;background:{{ c.tint }};color:{{ c.tagFg }};font:800 11px 'Archivo',sans-serif;letter-spacing:0.1em">{{ c.tag }}</span><span style="font:600 17px 'IBM Plex Mono',monospace;color:{{ c.color }}">{{ c.amt }}</span></div>
+</div>
+</sc-for>
+<div style="display:grid;grid-template-columns:minmax(0,1fr) 180px;gap:16px;padding-top:14px;border-top:2px solid #282824;margin-top:-1px"><div style="font:700 12px 'Archivo',sans-serif;letter-spacing:0.12em;text-transform:uppercase;color:#4A5570">Total due</div><div style="text-align:right;font:700 19px 'IBM Plex Mono',monospace;color:#202C43">{{ s.totalBaki }}</div></div>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ isTxns }}" hint-placeholder-val="{{ false }}">
+<div style="display:flex;flex-direction:column;gap:16px">
+<div style="display:flex;gap:8px">
+<sc-for list="{{ txChips }}" as="c" hint-placeholder-count="3">
+<button onClick="{{ c.onClick }}" style="height:40px;padding:0 16px;border-radius:999px;border:2px solid {{ c.border }};background:{{ c.bg }};color:{{ c.fg }};font:700 14px 'Archivo',sans-serif;cursor:pointer">{{ c.label }}</button>
+</sc-for>
+</div>
+<div style="display:flex;flex-direction:column">
+<sc-for list="{{ txRows }}" as="t" hint-placeholder-count="6">
+<div style="display:flex;flex-direction:column">
+<sc-if value="{{ t.hasHeader }}"><div style="padding:20px 0 10px;border-bottom:2px solid #282824;font:700 19px 'Archivo',sans-serif;letter-spacing:-0.02em;color:#202C43">{{ t.header }}</div></sc-if>
+<div style="display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) 100px 100px 140px;gap:16px;align-items:center;min-height:64px;border-bottom:1px solid #DAD6CB">
+<div style="font:600 17px 'Hind',sans-serif">{{ t.name }}</div>
+<div style="font:400 16px 'Hind',sans-serif;color:#4A5570">{{ t.noteText }}</div>
+<div style="font:500 14px 'IBM Plex Mono',monospace;color:#4A5570">{{ t.time }}</div>
+<div><span style="padding:5px 8px;border-radius:4px;background:{{ t.tint }};color:{{ t.color }};font:800 11px 'Archivo',sans-serif;letter-spacing:0.1em">{{ t.tag }}</span></div>
+<div style="text-align:right;font:600 17px 'IBM Plex Mono',monospace;color:{{ t.color }}">{{ t.amtSigned }}</div>
+</div>
+</div>
+</sc-for>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ isProfile }}" hint-placeholder-val="{{ false }}">
+<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:24px;align-items:start">
+<div style="background:#FFFFFF;border:1px solid #DAD6CB;border-radius:12px;padding:24px;display:flex;flex-direction:column;gap:20px">
+<div style="display:flex;align-items:center;gap:16px">
+<div style="width:64px;height:64px;border-radius:999px;background:#202C43;color:#D7A83D;display:grid;place-items:center;font:900 24px 'Archivo',sans-serif;letter-spacing:-0.04em">VS</div>
+<div style="display:flex;flex-direction:column;gap:2px"><div style="font:700 26px 'Archivo',sans-serif;letter-spacing:-0.02em;color:#202C43">Vikas Sharma</div><div style="font:500 15px 'Hind',sans-serif;color:#4A5570">Maalik · Sharma General Store</div></div>
+</div>
+<div style="display:flex;flex-direction:column;border-top:2px solid #282824">
+<div style="display:flex;justify-content:space-between;min-height:52px;align-items:center;border-bottom:1px solid #DAD6CB;font:400 16px 'Hind',sans-serif"><span style="color:#4A5570">Phone</span><span style="font-family:'IBM Plex Mono',monospace">+91 98390 41127</span></div>
+<div style="display:flex;justify-content:space-between;min-height:52px;align-items:center;border-bottom:1px solid #DAD6CB;font:400 16px 'Hind',sans-serif"><span style="color:#4A5570">Shehar</span><span>Kanpur, Uttar Pradesh</span></div>
+<div style="display:flex;justify-content:space-between;min-height:52px;align-items:center;font:400 16px 'Hind',sans-serif"><span style="color:#4A5570">GST</span><span style="font-family:'IBM Plex Mono',monospace">09ABCPS4821K1Z3</span></div>
+</div>
+</div>
+<div style="display:flex;flex-direction:column;gap:16px">
+<div style="background:#FFFFFF;border:1px solid #DAD6CB;border-radius:12px;padding:24px;display:flex;flex-direction:column;gap:16px">
+<div style="display:flex;flex-direction:column;gap:2px"><div style="font:600 19px 'Archivo',sans-serif;color:#202C43">Bhasha</div><div style="font:400 15px 'Hind',sans-serif;color:#4A5570">App aur awaaz, dono isi bhasha mein</div></div>
+<div style="display:flex;flex-wrap:wrap;gap:8px">
+<sc-for list="{{ langs }}" as="l" hint-placeholder-count="3">
+<button onClick="{{ l.onClick }}" style="height:44px;padding:0 18px;border-radius:999px;border:2px solid {{ l.border }};background:{{ l.bg }};color:{{ l.fg }};font:700 15px 'Archivo',sans-serif;cursor:pointer">{{ l.label }}</button>
+</sc-for>
+</div>
+<div style="font:500 14px 'Hind',sans-serif;color:#4A5570">Marathi, Gujarati, Bengali — jald aa rahe hain</div>
+</div>
+<div style="background:#FFFFFF;border:1px solid #DAD6CB;border-radius:12px;padding:24px;display:flex;align-items:center;justify-content:space-between;gap:16px">
+<div style="display:flex;flex-direction:column;gap:2px"><div style="font:600 19px 'Archivo',sans-serif;color:#202C43">Voice recognition</div><div style="font:400 15px 'Hind',sans-serif;color:#4A5570">Bolke entry karna · {{ voiceText }}</div></div>
+<button onClick="{{ toggleVoice }}" style="width:56px;height:32px;border-radius:999px;border:none;background:{{ voiceTrack }};position:relative;cursor:pointer;transition:background 200ms;flex:none"><span style="position:absolute;top:4px;left:4px;width:24px;height:24px;border-radius:999px;background:#FFFFFF;transform:translateX({{ voiceX }});transition:transform 200ms cubic-bezier(0.2,0,0,1)"></span></button>
+</div>
+<button onClick="{{ closeShop }}" style="align-self:flex-start;display:flex;align-items:center;gap:8px;height:44px;padding:0 20px;border-radius:12px;border:2px solid #202C43;background:transparent;color:#202C43;font:700 15px 'Archivo',sans-serif;cursor:pointer" style-hover="background:#D9E2E5">
+<svg width="18" height="18" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2.25;stroke-linecap:round;stroke-linejoin:round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><path d="m16 17 5-5-5-5"></path><path d="M21 12H9"></path></svg>Logout</button>
+</div>
+</div>
+</sc-if>
+
+</div>
+</main>
+</div>
+
+<div style="position:absolute;inset:0;background:#202C43;color:#FFFFFF;display:flex;flex-direction:column;padding:32px 48px;box-sizing:border-box;opacity:{{ closedOp }};pointer-events:{{ closedPE }};transition:opacity 260ms cubic-bezier(0.2,0,0,1)">
+<div style="font:900 24px/1 'Archivo',sans-serif;letter-spacing:-0.055em">BolKhata<span style="color:#D7A83D">.</span></div>
+<div style="flex:1;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:24px;max-width:760px">
+<div style="padding:6px 10px;border-radius:4px;background:#D7A83D;color:#202C43;font:800 13px 'Archivo',sans-serif;letter-spacing:0.12em">BAND · 9:14 PM SE</div>
+<div style="font:900 104px/0.92 'Archivo',sans-serif;letter-spacing:-0.05em">Dukaan band hai.</div>
+<div style="font:400 19px/1.6 'Hind',sans-serif;color:#D9E2E5">Shutter uthaiye. Aapka khata taiyaar hai.</div>
+<button onClick="{{ openShop }}" style="margin-top:8px;display:flex;align-items:center;gap:10px;height:56px;padding:0 32px;border-radius:12px;border:none;background:#D84C38;color:#FFFFFF;font:700 18px 'Archivo',sans-serif;cursor:pointer" style-hover="background:#C4432F">
+<svg width="20" height="20" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2.25;stroke-linecap:round;stroke-linejoin:round"><path d="M12 2v10"></path><path d="M18.4 6.6a9 9 0 1 1-12.77.04"></path></svg>Dukaan kholo</button>
+</div>
+</div>
+
+<sc-if value="{{ hasToast }}" hint-placeholder-val="{{ false }}">
+<div style="position:absolute;left:264px;bottom:24px;width:400px;box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 12px 12px 18px;border-radius:12px;background:#202C43;color:#FFFFFF;font:500 15px 'Hind',sans-serif">
+<span>{{ toast }}</span>
+<sc-if value="{{ canUndo }}"><button onClick="{{ undo }}" style="height:40px;padding:0 14px;border-radius:10px;border:none;background:transparent;color:#D7A83D;font:700 14px 'Archivo',sans-serif;cursor:pointer">Undo</button></sc-if>
+</div>
+</sc-if>
+</div>
+</div>
+
+<!-- MOBILE -->
+<div style="display:flex;flex-direction:column;gap:12px">
+<div style="font:700 12px 'Archivo',sans-serif;letter-spacing:0.14em;text-transform:uppercase;color:#4A5570">Android app · 390</div>
+<div style="width:406px;height:860px;padding:8px;box-sizing:border-box;border-radius:44px;background:#282824">
+<div style="position:relative;width:390px;height:844px;border-radius:36px;overflow:hidden;background:#F5F0E4">
+
+<div style="position:absolute;inset:0;display:flex;flex-direction:column;background:#F5F0E4;opacity:{{ openOp }};transition:opacity 260ms cubic-bezier(0.2,0,0,1)">
+<div style="height:36px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 24px;font:500 14px 'IBM Plex Mono',monospace;color:#282824"><span>9:41</span><span style="width:10px;height:10px;border-radius:999px;background:#282824"></span><span>5G 82%</span></div>
+<div style="flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 16px 12px;border-bottom:1px solid #DAD6CB">
+<div style="font:900 22px/1 'Archivo',sans-serif;letter-spacing:-0.055em;color:#202C43">BolKhata<span style="color:#D84C38">.</span></div>
+<button onClick="{{ closeShop }}" style="display:flex;align-items:center;gap:6px;height:48px;padding:0 12px;border-radius:12px;border:2px solid #202C43;background:transparent;color:#202C43;font:700 13px 'Archivo',sans-serif;cursor:pointer"><span style="width:8px;height:8px;border-radius:999px;background:#26765C"></span>Band karo</button>
+</div>
+<div style="flex:1;overflow:auto;padding:16px 16px 24px">
+<div style="display:flex;flex-direction:column;gap:2px;margin-bottom:16px">
+<div style="font:700 11px 'Archivo',sans-serif;letter-spacing:0.14em;text-transform:uppercase;color:#4A5570">{{ eyebrow }}</div>
+<div style="font:800 26px/1.1 'Archivo',sans-serif;letter-spacing:-0.025em;color:#202C43">{{ title }}</div>
+</div>
+
+<sc-if value="{{ isTalk }}" hint-placeholder-val="{{ false }}">
+<div style="display:flex;flex-direction:column;align-items:center;text-align:center;gap:20px">
+<sc-if value="{{ talkNotParsed }}" hint-placeholder-val="{{ true }}">
+<div style="display:flex;flex-direction:column;align-items:center;gap:20px;width:100%">
+<div style="font:400 16px/1.45 'Hind',sans-serif;color:#4A5570;text-wrap:pretty">Rakam, grahak ka naam, aur udhaar ya jama. Jaise aap bolte ho.</div>
+<button onClick="{{ micTap }}" style="position:relative;width:128px;height:128px;border-radius:999px;border:none;background:{{ micBg }};color:#FFFFFF;display:grid;place-items:center;cursor:pointer;box-shadow:0 6px 16px rgba(32,44,67,0.22);transition:background 200ms;margin-top:12px">
+{{ rings }}
+<svg width="44" height="44" viewBox="0 0 24 24" style="position:relative;fill:none;stroke:currentColor;stroke-width:2.25;stroke-linecap:round;stroke-linejoin:round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><path d="M12 19v3"></path></svg>
+</button>
+<div style="font:500 14px 'Hind',sans-serif;color:#4A5570">{{ micLabel }}</div>
+<sc-if value="{{ isListening }}" hint-placeholder-val="{{ false }}">
+<div style="font:500 20px/1.4 'Hind',sans-serif;color:#4A5570">“{{ current.text }}”</div>
+</sc-if>
+<sc-if value="{{ isIdle }}" hint-placeholder-val="{{ true }}">
+<div style="display:flex;flex-direction:column;align-items:stretch;gap:8px;width:100%;margin-top:8px">
+<div style="font:700 11px 'Archivo',sans-serif;letter-spacing:0.14em;text-transform:uppercase;color:#4A5570;text-align:left">Aise bolke dekho</div>
+<sc-for list="{{ phrases }}" as="p" hint-placeholder-count="3">
+<button onClick="{{ p.onClick }}" style="min-height:48px;padding:10px 14px;border-radius:12px;border:1px solid #DAD6CB;background:#FFFFFF;color:#282824;font:400 15px 'Hind',sans-serif;cursor:pointer;text-align:left">“{{ p.text }}”</button>
+</sc-for>
+</div>
+</sc-if>
+</div>
+</sc-if>
+<sc-if value="{{ isParsed }}" hint-placeholder-val="{{ false }}">
+<div style="width:100%;display:flex;flex-direction:column;gap:16px;text-align:left">
+<div style="display:flex;flex-direction:column;gap:4px">
+<div style="font:700 11px 'Archivo',sans-serif;letter-spacing:0.14em;text-transform:uppercase;color:#4A5570">Aapne kaha</div>
+<div style="font:500 18px/1.45 'Hind',sans-serif">“{{ current.text }}”</div>
+</div>
+<div style="background:#FFFFFF;border:1px solid #DAD6CB;border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:14px">
+<div style="display:flex;justify-content:space-between;align-items:center"><span style="padding:5px 8px;border-radius:4px;background:{{ current.tint }};color:{{ current.color }};font:800 11px 'Archivo',sans-serif;letter-spacing:0.1em">{{ current.tag }}</span><span style="font:500 13px 'IBM Plex Mono',monospace;color:#4A5570">Aaj · abhi</span></div>
+<div style="font:700 44px/1 'IBM Plex Mono',monospace;letter-spacing:-0.02em;color:{{ current.color }}">{{ current.amtSigned }}</div>
+<div style="display:flex;flex-direction:column;border-top:2px solid #282824">
+<div style="display:flex;justify-content:space-between;padding:12px 0;border-bottom:1px solid #DAD6CB;font:400 16px 'Hind',sans-serif"><span style="color:#4A5570">Grahak</span><span style="font-weight:600">{{ current.name }}</span></div>
+<div style="display:flex;justify-content:space-between;padding:12px 0 0;font:400 16px 'Hind',sans-serif"><span style="color:#4A5570">Note</span><span>{{ current.noteText }}</span></div>
+</div>
+</div>
+<button onClick="{{ saveTalk }}" style="height:52px;border-radius:12px;border:none;background:#D84C38;color:#FFFFFF;font:700 16px 'Archivo',sans-serif;cursor:pointer">Haan, save karo</button>
+<button onClick="{{ cancelTalk }}" style="height:52px;border-radius:12px;border:2px solid #202C43;background:transparent;color:#202C43;font:700 16px 'Archivo',sans-serif;cursor:pointer">Dobara bolo</button>
+</div>
+</sc-if>
+</div>
+</sc-if>
+
+<sc-if value="{{ isOverview }}" hint-placeholder-val="{{ false }}">
+<div style="display:flex;flex-direction:column;gap:24px">
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+<div style="background:#FFFFFF;border:1px solid #DAD6CB;border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:10px">
+<div style="font:700 11px 'Archivo',sans-serif;letter-spacing:0.12em;text-transform:uppercase;color:#4A5570">Aaj ka udhaar</div>
+<div style="font:700 24px/1 'IBM Plex Mono',monospace;color:#D84C38">{{ s.todayUdhaar }}</div>
+</div>
+<div style="background:#FFFFFF;border:1px solid #DAD6CB;border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:10px">
+<div style="font:700 11px 'Archivo',sans-serif;letter-spacing:0.12em;text-transform:uppercase;color:#4A5570">Aaj mila</div>
+<div style="font:700 24px/1 'IBM Plex Mono',monospace;color:#26765C">{{ s.todayMila }}</div>
+</div>
+<div style="background:#FFFFFF;border:1px solid #DAD6CB;border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:12px;align-items:flex-start">
+<div style="font:700 11px 'Archivo',sans-serif;letter-spacing:0.12em;text-transform:uppercase;color:#4A5570">Kul baaki udhaar</div>
+<div style="padding:6px 12px;border-radius:999px;border:2px solid #202C43;background:#D7A83D;box-shadow:2px 2px 0 #202C43;transform:rotate(-4deg);font:700 20px/1 'IBM Plex Mono',monospace;color:#202C43">{{ s.totalBaki }}</div>
+</div>
+<div style="background:#202C43;border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;color:#FFFFFF">
+<div style="font:700 11px 'Archivo',sans-serif;letter-spacing:0.12em;text-transform:uppercase;color:#D9E2E5">Grahak</div>
+<div style="font:900 40px/0.9 'Archivo',sans-serif;letter-spacing:-0.05em">{{ s.grahak }}</div>
+</div>
+</div>
+<div style="display:flex;flex-direction:column">
+<div style="display:flex;justify-content:space-between;align-items:center;padding-bottom:6px;border-bottom:2px solid #282824">
+<div style="font:700 19px 'Archivo',sans-serif;letter-spacing:-0.02em;color:#202C43">Recent transactions</div>
+<button onClick="{{ goTxns }}" style="border:none;background:none;color:#202C43;font:700 14px 'Archivo',sans-serif;cursor:pointer;height:48px;padding:0;text-decoration:underline">Sab dekho</button>
+</div>
+<sc-for list="{{ recent }}" as="t" hint-placeholder-count="5">
+<div style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;min-height:64px;padding:8px 0;box-sizing:border-box;border-bottom:1px solid #DAD6CB">
+<div style="display:flex;flex-direction:column;gap:4px;min-width:0"><div style="font:600 16px 'Hind',sans-serif">{{ t.name }}</div><div style="font:400 13px 'Hind',sans-serif;color:#4A5570">{{ t.noteText }} · <span style="font-family:'IBM Plex Mono',monospace">{{ t.time }}</span></div></div>
+<div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px"><div style="font:600 16px 'IBM Plex Mono',monospace;color:{{ t.color }}">{{ t.amtSigned }}</div><span style="padding:3px 6px;border-radius:4px;background:{{ t.tint }};color:{{ t.color }};font:800 10px 'Archivo',sans-serif;letter-spacing:0.1em">{{ t.tag }}</span></div>
+</div>
+</sc-for>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ isCustomers }}" hint-placeholder-val="{{ false }}">
+<div style="display:flex;flex-direction:column;gap:12px">
+<div style="display:flex;align-items:center;gap:10px;height:54px;padding:0 8px 0 14px;border-radius:10px;background:#FFFFFF;border:1px solid #DAD6CB;box-sizing:border-box">
+<svg width="18" height="18" viewBox="0 0 24 24" style="flex:none;fill:none;stroke:#4A5570;stroke-width:2.25;stroke-linecap:round"><circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path></svg>
+<input value="{{ q }}" onChange="{{ onQ }}" placeholder="Grahak ka naam" style="flex:1;min-width:0;border:none;background:transparent;outline:none;font:400 16px 'Hind',sans-serif;color:#282824">
+<div style="width:40px;height:40px;border-radius:999px;background:#202C43;color:#FFFFFF;display:grid;place-items:center;flex:none"><svg width="18" height="18" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2.25;stroke-linecap:round;stroke-linejoin:round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path></svg></div>
+</div>
+<div style="display:flex;gap:8px">
+<sc-for list="{{ custChips }}" as="c" hint-placeholder-count="3">
+<button onClick="{{ c.onClick }}" style="height:40px;padding:0 14px;border-radius:999px;border:2px solid {{ c.border }};background:{{ c.bg }};color:{{ c.fg }};font:700 13px 'Archivo',sans-serif;cursor:pointer">{{ c.label }}</button>
+</sc-for>
+</div>
+<div style="display:flex;flex-direction:column;border-top:2px solid #282824">
+<sc-for list="{{ custRows }}" as="c" hint-placeholder-count="6">
+<div style="display:grid;grid-template-columns:40px minmax(0,1fr) auto;gap:12px;align-items:center;min-height:64px;border-bottom:1px solid #DAD6CB">
+<div style="width:40px;height:40px;border-radius:999px;background:#D9E2E5;color:#202C43;display:grid;place-items:center;font:800 13px 'Archivo',sans-serif">{{ c.initials }}</div>
+<div style="display:flex;flex-direction:column;gap:2px;min-width:0"><div style="font:600 16px 'Hind',sans-serif">{{ c.name }}</div><div style="font:400 13px 'Hind',sans-serif;color:#4A5570">{{ c.last }}</div></div>
+<div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px"><div style="font:600 16px 'IBM Plex Mono',monospace;color:{{ c.color }}">{{ c.amt }}</div><span style="padding:3px 6px;border-radius:4px;background:{{ c.tint }};color:{{ c.tagFg }};font:800 10px 'Archivo',sans-serif;letter-spacing:0.1em">{{ c.tag }}</span></div>
+</div>
+</sc-for>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ isTxns }}" hint-placeholder-val="{{ false }}">
+<div style="display:flex;flex-direction:column;gap:4px">
+<div style="display:flex;gap:8px">
+<sc-for list="{{ txChips }}" as="c" hint-placeholder-count="3">
+<button onClick="{{ c.onClick }}" style="height:40px;padding:0 14px;border-radius:999px;border:2px solid {{ c.border }};background:{{ c.bg }};color:{{ c.fg }};font:700 13px 'Archivo',sans-serif;cursor:pointer">{{ c.label }}</button>
+</sc-for>
+</div>
+<sc-for list="{{ txRows }}" as="t" hint-placeholder-count="6">
+<div style="display:flex;flex-direction:column">
+<sc-if value="{{ t.hasHeader }}"><div style="padding:16px 0 6px;border-bottom:2px solid #282824;font:700 16px 'Archivo',sans-serif;color:#202C43">{{ t.header }}</div></sc-if>
+<div style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;min-height:64px;padding:8px 0;box-sizing:border-box;border-bottom:1px solid #DAD6CB">
+<div style="display:flex;flex-direction:column;gap:4px;min-width:0"><div style="font:600 16px 'Hind',sans-serif">{{ t.name }}</div><div style="font:400 13px 'Hind',sans-serif;color:#4A5570">{{ t.noteText }} · <span style="font-family:'IBM Plex Mono',monospace">{{ t.time }}</span></div></div>
+<div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px"><div style="font:600 16px 'IBM Plex Mono',monospace;color:{{ t.color }}">{{ t.amtSigned }}</div><span style="padding:3px 6px;border-radius:4px;background:{{ t.tint }};color:{{ t.color }};font:800 10px 'Archivo',sans-serif;letter-spacing:0.1em">{{ t.tag }}</span></div>
+</div>
+</div>
+</sc-for>
+</div>
+</sc-if>
+
+<sc-if value="{{ isProfile }}" hint-placeholder-val="{{ false }}">
+<div style="display:flex;flex-direction:column;gap:12px">
+<div style="background:#FFFFFF;border:1px solid #DAD6CB;border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:12px">
+<div style="display:flex;align-items:center;gap:12px">
+<div style="width:52px;height:52px;border-radius:999px;background:#202C43;color:#D7A83D;display:grid;place-items:center;font:900 19px 'Archivo',sans-serif;letter-spacing:-0.04em">VS</div>
+<div style="display:flex;flex-direction:column;gap:2px"><div style="font:700 19px 'Archivo',sans-serif;color:#202C43">Vikas Sharma</div><div style="font:400 14px 'Hind',sans-serif;color:#4A5570">Sharma General Store · Kanpur</div></div>
+</div>
+<div style="display:flex;justify-content:space-between;padding-top:12px;border-top:1px solid #DAD6CB;font:400 15px 'Hind',sans-serif"><span style="color:#4A5570">Phone</span><span style="font-family:'IBM Plex Mono',monospace">+91 98390 41127</span></div>
+</div>
+<div style="background:#FFFFFF;border:1px solid #DAD6CB;border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:12px">
+<div style="display:flex;flex-direction:column;gap:2px"><div style="font:600 16px 'Archivo',sans-serif;color:#202C43">Bhasha</div><div style="font:400 14px 'Hind',sans-serif;color:#4A5570">App aur awaaz, dono isi bhasha mein</div></div>
+<div style="display:flex;flex-wrap:wrap;gap:8px">
+<sc-for list="{{ langs }}" as="l" hint-placeholder-count="3">
+<button onClick="{{ l.onClick }}" style="height:48px;padding:0 16px;border-radius:999px;border:2px solid {{ l.border }};background:{{ l.bg }};color:{{ l.fg }};font:700 14px 'Archivo',sans-serif;cursor:pointer">{{ l.label }}</button>
+</sc-for>
+</div>
+<div style="font:400 13px 'Hind',sans-serif;color:#4A5570">Marathi, Gujarati, Bengali — jald aa rahe hain</div>
+</div>
+<div style="background:#FFFFFF;border:1px solid #DAD6CB;border-radius:12px;padding:16px;display:flex;align-items:center;justify-content:space-between;gap:12px">
+<div style="display:flex;flex-direction:column;gap:2px"><div style="font:600 16px 'Archivo',sans-serif;color:#202C43">Voice recognition</div><div style="font:400 14px 'Hind',sans-serif;color:#4A5570">Bolke entry karna · {{ voiceText }}</div></div>
+<button onClick="{{ toggleVoice }}" style="width:56px;height:32px;border-radius:999px;border:none;background:{{ voiceTrack }};position:relative;cursor:pointer;transition:background 200ms;flex:none"><span style="position:absolute;top:4px;left:4px;width:24px;height:24px;border-radius:999px;background:#FFFFFF;transform:translateX({{ voiceX }});transition:transform 200ms cubic-bezier(0.2,0,0,1)"></span></button>
+</div>
+<button onClick="{{ closeShop }}" style="display:flex;align-items:center;justify-content:center;gap:8px;height:52px;border-radius:12px;border:2px solid #202C43;background:transparent;color:#202C43;font:700 16px 'Archivo',sans-serif;cursor:pointer">
+<svg width="18" height="18" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2.25;stroke-linecap:round;stroke-linejoin:round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><path d="m16 17 5-5-5-5"></path><path d="M21 12H9"></path></svg>Logout</button>
+</div>
+</sc-if>
+
+</div>
+<nav style="flex:none;height:68px;display:grid;grid-template-columns:repeat(5,1fr);border-top:1px solid #DAD6CB;background:#FFFFFF;padding-bottom:16px">
+<button onClick="{{ goOverview }}" style="position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;border:none;background:none;color:{{ mOverview.fg }};font:{{ mOverview.w }} 12px 'Archivo',sans-serif;cursor:pointer">
+<span style="position:absolute;top:0;left:20%;right:20%;height:3px;border-radius:0 0 3px 3px;background:{{ mOverview.bar }}"></span>
+<svg width="22" height="22" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:{{ mOverview.sw }};stroke-linecap:round;stroke-linejoin:round"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"></path><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg>Home</button>
+<button onClick="{{ goCustomers }}" style="position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;border:none;background:none;color:{{ mCustomers.fg }};font:{{ mCustomers.w }} 12px 'Archivo',sans-serif;cursor:pointer">
+<span style="position:absolute;top:0;left:20%;right:20%;height:3px;border-radius:0 0 3px 3px;background:{{ mCustomers.bar }}"></span>
+<svg width="22" height="22" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:{{ mCustomers.sw }};stroke-linecap:round;stroke-linejoin:round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M22 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>Khata</button>
+<button onClick="{{ goTalk }}" style="display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:2px;border:none;background:none;color:#202C43;font:700 12px 'Archivo',sans-serif;cursor:pointer;padding:0 0 4px">
+<span style="width:56px;height:56px;border-radius:999px;background:{{ mTalkBg }};color:#FFFFFF;display:grid;place-items:center;margin-top:-24px;box-shadow:0 6px 16px rgba(32,44,67,0.22);transition:background 200ms"><svg width="24" height="24" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2.25;stroke-linecap:round;stroke-linejoin:round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><path d="M12 19v3"></path></svg></span>Bolo</button>
+<button onClick="{{ goTxns }}" style="position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;border:none;background:none;color:{{ mTxns.fg }};font:{{ mTxns.w }} 12px 'Archivo',sans-serif;cursor:pointer">
+<span style="position:absolute;top:0;left:20%;right:20%;height:3px;border-radius:0 0 3px 3px;background:{{ mTxns.bar }}"></span>
+<svg width="22" height="22" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:{{ mTxns.sw }};stroke-linecap:round;stroke-linejoin:round"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"></path><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"></path><path d="M12 17.5v-11"></path></svg>Hisab</button>
+<button onClick="{{ goProfile }}" style="position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;border:none;background:none;color:{{ mProfile.fg }};font:{{ mProfile.w }} 12px 'Archivo',sans-serif;cursor:pointer">
+<span style="position:absolute;top:0;left:20%;right:20%;height:3px;border-radius:0 0 3px 3px;background:{{ mProfile.bar }}"></span>
+<svg width="22" height="22" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:{{ mProfile.sw }};stroke-linecap:round;stroke-linejoin:round"><circle cx="12" cy="8" r="5"></circle><path d="M20 21a8 8 0 0 0-16 0"></path></svg>Profile</button>
+</nav>
+</div>
+
+<div style="position:absolute;inset:0;background:#202C43;color:#FFFFFF;display:flex;flex-direction:column;opacity:{{ closedOp }};pointer-events:{{ closedPE }};transition:opacity 260ms cubic-bezier(0.2,0,0,1)">
+<div style="height:36px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 24px;font:500 14px 'IBM Plex Mono',monospace"><span>9:41</span><span style="width:10px;height:10px;border-radius:999px;background:#FFFFFF"></span><span>5G 82%</span></div>
+<div style="padding:12px 16px;font:900 22px/1 'Archivo',sans-serif;letter-spacing:-0.055em">BolKhata<span style="color:#D7A83D">.</span></div>
+<div style="flex:1;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:16px;padding:0 20px">
+<div style="padding:5px 8px;border-radius:4px;background:#D7A83D;color:#202C43;font:800 11px 'Archivo',sans-serif;letter-spacing:0.12em">BAND · 9:14 PM SE</div>
+<div style="font:900 64px/0.92 'Archivo',sans-serif;letter-spacing:-0.05em">Dukaan band hai.</div>
+<div style="font:400 17px/1.45 'Hind',sans-serif;color:#D9E2E5">Shutter uthaiye. Aapka khata taiyaar hai.</div>
+</div>
+<div style="padding:16px 16px 40px">
+<button onClick="{{ openShop }}" style="width:100%;display:flex;align-items:center;justify-content:center;gap:10px;height:56px;border-radius:12px;border:none;background:#D84C38;color:#FFFFFF;font:700 18px 'Archivo',sans-serif;cursor:pointer">
+<svg width="20" height="20" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2.25;stroke-linecap:round;stroke-linejoin:round"><path d="M12 2v10"></path><path d="M18.4 6.6a9 9 0 1 1-12.77.04"></path></svg>Dukaan kholo</button>
+</div>
+</div>
+
+<sc-if value="{{ hasToast }}" hint-placeholder-val="{{ false }}">
+<div style="position:absolute;left:12px;right:12px;bottom:80px;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 8px 10px 16px;border-radius:12px;background:#202C43;color:#FFFFFF;font:500 14px/1.35 'Hind',sans-serif">
+<span>{{ toast }}</span>
+<sc-if value="{{ canUndo }}"><button onClick="{{ undo }}" style="flex:none;height:44px;padding:0 12px;border-radius:10px;border:none;background:transparent;color:#D7A83D;font:700 14px 'Archivo',sans-serif;cursor:pointer">Undo</button></sc-if>
+</div>
+</sc-if>
+</div>
+</div>
+</div>
+
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{&quot;startOpen&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:false,&quot;tsType&quot;:&quot;boolean&quot;},&quot;defaultTab&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;talk&quot;,&quot;overview&quot;,&quot;customers&quot;,&quot;txns&quot;,&quot;profile&quot;],&quot;default&quot;:&quot;talk&quot;,&quot;tsType&quot;:&quot;string&quot;}}">
+const CUST0 = [
+  { name: 'Rajesh Gupta', phone: '+91 98380 77412', bal: 3420, last: 'Aaj, 1:30 pm' },
+  { name: 'Ramesh Kumar', phone: '+91 94150 22318', bal: 2340, last: 'Aaj, 10:42 am' },
+  { name: 'Suresh Pal', phone: '+91 70071 55203', bal: 1780, last: 'Kal, 6:15 pm' },
+  { name: 'Anjali Verma', phone: '+91 99355 10984', bal: 1150, last: 'Aaj, 11:15 am' },
+  { name: 'Pappu Yadav', phone: '+91 63930 44821', bal: 860, last: 'Aaj, 12:05 pm' },
+  { name: 'Neha Tiwari', phone: '+91 80045 66190', bal: 640, last: 'Aaj, 3:10 pm' },
+  { name: 'Kavita Devi', phone: '+91 95540 32877', bal: -200, last: 'Kal, 5:40 pm' },
+  { name: 'Sunita Sharma', phone: '+91 97210 88345', bal: -500, last: 'Aaj, 4:02 pm' },
+];
+const TX0 = [
+  { name: 'Sunita Sharma', type: 'mila', amt: 700, note: '', time: '4:02 pm', day: 'Aaj' },
+  { name: 'Neha Tiwari', type: 'udhaar', amt: 240, note: 'Sabun, surf', time: '3:10 pm', day: 'Aaj' },
+  { name: 'Rajesh Gupta', type: 'mila', amt: 1000, note: 'UPI', time: '1:30 pm', day: 'Aaj' },
+  { name: 'Pappu Yadav', type: 'udhaar', amt: 120, note: 'Biscuit, namkeen', time: '12:05 pm', day: 'Aaj' },
+  { name: 'Anjali Verma', type: 'mila', amt: 500, note: 'Cash', time: '11:15 am', day: 'Aaj' },
+  { name: 'Ramesh Kumar', type: 'udhaar', amt: 320, note: 'Aata 5kg', time: '10:42 am', day: 'Aaj' },
+  { name: 'Suresh Pal', type: 'udhaar', amt: 580, note: 'Tel, daal', time: '6:15 pm', day: 'Kal' },
+  { name: 'Kavita Devi', type: 'mila', amt: 400, note: 'Cash', time: '5:40 pm', day: 'Kal' },
+  { name: 'Ramesh Kumar', type: 'mila', amt: 600, note: 'UPI', time: '9:20 am', day: 'Kal' },
+];
+const PHRASES = [
+  { text: 'Ramesh Kumar ko 450 udhaar, doodh aur bread', name: 'Ramesh Kumar', type: 'udhaar', amt: 450, note: 'Doodh, bread' },
+  { text: 'Sunita ji ne 1200 jama kiye', name: 'Sunita Sharma', type: 'mila', amt: 1200, note: '' },
+  { text: 'Pappu ko 80 ka udhaar, chai patti', name: 'Pappu Yadav', type: 'udhaar', amt: 80, note: 'Chai patti' },
+];
+const TOMATO = '#D84C38', TEAL = '#26765C', NAVY = '#202C43';
+const fmt = n => '₹' + Math.abs(n).toLocaleString('en-IN');
+const initials = n => n.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase();
+const nowTime = () => new Date().toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true }).toLowerCase();
+const TABS = {
+  talk: ['Voice entry', 'Bolo'], overview: ['Home · 09 Dec 2026', 'Aaj ka Hisaab'], customers: ['Customers', 'Khata'],
+  txns: ['Transactions', 'Hisab'], profile: ['Profile & settings', 'Profile'],
+};
+function txView(t) {
+  const u = t.type === 'udhaar';
+  return {
+    ...t, color: u ? TOMATO : TEAL, tint: u ? '#F6DCD6' : '#DCEBE3', tag: u ? 'UDHAAR' : 'JAMA',
+    amtSigned: (u ? '− ' : '+ ') + fmt(t.amt), noteText: t.note || (u ? 'Udhaar diya' : 'Paise jama'),
+    when: t.day + ', ' + t.time,
+  };
+}
+
+class Component extends DCLogic {
+  state = {
+    open: this.props.startOpen ?? false, tab: this.props.defaultTab ?? 'talk',
+    customers: CUST0, txns: TX0, talk: 'idle', pi: 0, current: null, toast: '', canUndo: false,
+    custF: 'all', txF: 'all', q: '', lang: 'Hinglish', voice: true,
+  };
+  componentWillUnmount() { clearTimeout(this.t1); clearTimeout(this.t2); }
+  flash(msg, canUndo = false) { clearTimeout(this.t2); this.setState({ toast: msg, canUndo }); this.t2 = setTimeout(() => this.setState({ toast: '', canUndo: false }), 4000); }
+  listen(i) {
+    if (!this.state.voice) return this.flash('Voice recognition band hai. Profile mein chalu karein.');
+    clearTimeout(this.t1);
+    this.setState({ talk: 'listening', current: PHRASES[i], pi: (i + 1) % PHRASES.length });
+    this.t1 = setTimeout(() => this.setState({ talk: 'parsed' }), 1800);
+  }
+  save() {
+    const c = this.state.current; if (!c) return;
+    this.snap = { customers: this.state.customers, txns: this.state.txns };
+    const d = c.type === 'udhaar' ? c.amt : -c.amt, t = nowTime();
+    const exists = this.state.customers.some(x => x.name === c.name);
+    const customers = exists
+      ? this.state.customers.map(x => x.name === c.name ? { ...x, bal: x.bal + d, last: 'Aaj, ' + t } : x)
+      : [{ name: c.name, phone: '—', bal: d, last: 'Aaj, ' + t }, ...this.state.customers];
+    const txns = [{ name: c.name, type: c.type, amt: c.amt, note: c.note, time: t, day: 'Aaj' }, ...this.state.txns];
+    this.setState({ customers, txns, talk: 'idle', current: null });
+    this.flash(`${fmt(c.amt)} ${c.type === 'udhaar' ? 'udhaar' : 'jama'} saved · ${c.name} · ${t}`, true);
+  }
+  chips(items, cur, key) {
+    return items.map(([v, label]) => {
+      const on = cur === v;
+      return { label, bg: on ? NAVY : 'transparent', fg: on ? '#FFFFFF' : NAVY, border: NAVY, onClick: () => this.setState({ [key]: v }) };
+    });
+  }
+  renderVals() {
+    const S = this.state, tab = S.tab;
+    const go = t => () => this.setState({ tab: t });
+    const nav = k => ({ bg: tab === k ? NAVY : 'transparent', fg: tab === k ? '#FFFFFF' : '#282824' });
+    const mn = k => tab === k ? { fg: NAVY, bar: TOMATO, sw: 2.75, w: 800 } : { fg: '#4A5570', bar: 'transparent', sw: 2.25, w: 600 };
+    const today = S.txns.filter(t => t.day === 'Aaj');
+    const tu = today.filter(t => t.type === 'udhaar'), tm = today.filter(t => t.type === 'mila');
+    const owing = S.customers.filter(c => c.bal > 0);
+    const s = {
+      todayUdhaar: fmt(tu.reduce((a, t) => a + t.amt, 0)), todayUdhaarN: tu.length,
+      todayMila: fmt(tm.reduce((a, t) => a + t.amt, 0)), todayMilaN: tm.length,
+      totalBaki: fmt(owing.reduce((a, c) => a + c.bal, 0)), bakiN: owing.length, grahak: S.customers.length,
+    };
+    const q = S.q.trim().toLowerCase();
+    const custRows = S.customers
+      .filter(c => S.custF === 'all' || (S.custF === 'baki' ? c.bal > 0 : c.bal < 0))
+      .filter(c => !q || c.name.toLowerCase().includes(q))
+      .map(c => {
+        const b = c.bal > 0, j = c.bal < 0;
+        return { ...c, initials: initials(c.name), amt: (j ? '+ ' : '') + fmt(c.bal),
+          tag: b ? 'BAAKI' : j ? 'JAMA' : 'SETTLED', tint: b ? '#F3E6C4' : j ? '#DCEBE3' : '#E8E6DF',
+          tagFg: b ? '#282824' : j ? TEAL : '#4A5570', color: b ? '#282824' : j ? TEAL : '#4A5570' };
+      });
+    let prev = null;
+    const txRows = S.txns.filter(t => S.txF === 'all' || t.type === S.txF).map(t => {
+      const v = txView(t); v.hasHeader = t.day !== prev; v.header = t.day === 'Aaj' ? 'Aaj · 09 Dec' : 'Kal · 08 Dec'; prev = t.day; return v;
+    });
+    const cur = S.current ? { ...txView(S.current), noteText: S.current.note || '—' } : {};
+    const listening = S.talk === 'listening';
+    const rings = listening ? React.createElement('span', { style: { position: 'absolute', inset: 0, pointerEvents: 'none' } },
+      [0, 1, 2].map(i => React.createElement('span', { key: i, style: { position: 'absolute', inset: 0, borderRadius: '50%', border: '3px solid #D7A83D', animation: `bkPulse 1.8s ${i * 0.6}s cubic-bezier(0.2,0,0,1) infinite` } }))) : null;
+    return {
+      openOp: S.open ? 1 : 0, closedOp: S.open ? 0 : 1, closedPE: S.open ? 'none' : 'auto',
+      openShop: () => { this.setState({ open: true }); this.flash('Dukaan khul gayi · ' + nowTime()); },
+      closeShop: () => this.setState({ open: false, talk: 'idle', current: null, toast: '' }),
+      eyebrow: TABS[tab][0], title: TABS[tab][1],
+      isTalk: tab === 'talk', notTalk: tab !== 'talk', isOverview: tab === 'overview', isCustomers: tab === 'customers', isTxns: tab === 'txns', isProfile: tab === 'profile',
+      goTalk: go('talk'), goOverview: go('overview'), goCustomers: go('customers'), goTxns: go('txns'), goProfile: go('profile'),
+      nTalk: nav('talk'), nOverview: nav('overview'), nCustomers: nav('customers'), nTxns: nav('txns'), nProfile: nav('profile'),
+      mOverview: mn('overview'), mCustomers: mn('customers'), mTxns: mn('txns'), mProfile: mn('profile'),
+      mTalkBg: tab === 'talk' ? TOMATO : NAVY,
+      isIdle: S.talk === 'idle', isListening: listening, isParsed: S.talk === 'parsed', talkNotParsed: S.talk !== 'parsed',
+      micBg: listening ? TOMATO : NAVY,
+      micLabel: !S.voice ? 'Voice recognition band hai' : listening ? 'Sun rahe hain… rukne ke liye tap karo' : 'Tap karke bolo',
+      micTap: () => listening ? (clearTimeout(this.t1), this.setState({ talk: 'parsed' })) : this.listen(S.pi),
+      rings, current: cur,
+      phrases: PHRASES.map((p, i) => ({ text: p.text, onClick: () => this.listen(i) })),
+      saveTalk: () => this.save(), cancelTalk: () => this.setState({ talk: 'idle', current: null }),
+      s, recent: S.txns.slice(0, 5).map(txView),
+      q: S.q, onQ: e => this.setState({ q: e.target.value }),
+      custChips: this.chips([['all', 'Sab'], ['baki', 'Baaki'], ['jama', 'Jama']], S.custF, 'custF'),
+      custRows,
+      txChips: this.chips([['all', 'Sab'], ['udhaar', 'Udhaar'], ['mila', 'Jama']], S.txF, 'txF'),
+      txRows,
+      langs: this.chips([['Hinglish', 'Hinglish'], ['हिंदी', 'हिंदी'], ['English', 'English']], S.lang, 'lang'),
+      voiceTrack: S.voice ? NAVY : '#DAD6CB', voiceX: S.voice ? '24px' : '0px', voiceText: S.voice ? 'Chalu' : 'Band',
+      toggleVoice: () => this.setState({ voice: !S.voice }),
+      hasToast: !!S.toast, toast: S.toast, canUndo: S.canUndo,
+      undo: () => { if (this.snap) this.setState({ ...this.snap }); this.snap = null; this.flash('Entry hata di'); },
+    };
+  }
+}
+</script>
+</body>
+</html>
