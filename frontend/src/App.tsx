@@ -1,10 +1,18 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { api, auth, rs, when, type Shop, type Customer, type Dashboard, type Note, type Preview, type Tx } from './api'
 import { LANGS, canListen, lastAlternatives, lastUnclear, listen, speak, wake, type Lang, type Listener } from './voice'
 import * as VP from './voiceprint'
 
 type Page = 'talk' | 'overview' | 'customers' | 'transactions' | 'notes' | 'settings'
 type Phase = 'idle' | 'speaking' | 'listening' | 'waiting' | 'thinking'
+const SAMPLES_EN = [ // phrases the parser understands in English
+  'Ramesh 250 credit',
+  'Suresh paid 200',
+  'Mohan paid 500 back',
+  'Mohan 200, Suresh paid 500 and Sunita 150',
+  'todays summary',
+  'open the shop',
+]
 const SAMPLES = [
   'Ramesh ko 250 rupaye ka samaan udhaar diya',
   'Suresh ne 200 rupaye wapas diye',
@@ -25,8 +33,10 @@ const SAMPLES = [
   'kul udhaar kitna hai',
 ]
 let greeted = false // full greeting once per page load; after that just a short "Hmm?"
-const NUDGE = 'Kya aap kuch entry karna chahte hain? Bataiye.'
-const NOT_OWNER = 'Yeh awaaz maalik ki nahi lagti. Sirf maalik entry kar sakte hain.'
+type Tr = (hinglish: string, english: string) => string
+const LangCtx = createContext<Lang>('hinglish')
+/** Every visible word goes through tr(hinglish, english), switched by Bhasha in Profile. */
+const useT = (): Tr => { const l = useContext(LangCtx); return (h, e) => (l === 'en' ? e : h) }
 /** Voice lock: entry sentences (3+ words) must be measurable as the owner; short replies like "haan" just must not mismatch. */
 const ownerSaid = (t: string) => VP.isOwner(t.trim().split(/\s+/).length >= 3)
 const store = { get: (k: string) => { try { return localStorage.getItem(k) } catch { return null } }, set: (k: string, v: string) => { try { localStorage.setItem(k, v) } catch { /* private mode */ } } }
@@ -45,24 +55,33 @@ const I: Record<string, string[]> = {
 const Icon = ({ n, className = 'size-[18px]' }: { n: string; className?: string }) => (
   <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth={2.25} strokeLinecap="round" strokeLinejoin="round" aria-hidden>{I[n].map((d) => <path key={d} d={d} />)}</svg>
 )
-const tagOf = (credit: boolean) => credit
-  ? { tag: 'UDHAAR', cls: 'bg-due-soft text-due', text: 'text-due', sign: '+' }
-  : { tag: 'JAMA', cls: 'bg-got-soft text-got', text: 'text-got', sign: '−' }
+const tagOf = (credit: boolean, tr: Tr) => credit
+  ? { tag: tr('UDHAAR', 'CREDIT'), cls: 'bg-due-soft text-due', text: 'text-due', sign: '+' }
+  : { tag: tr('JAMA', 'PAID'), cls: 'bg-got-soft text-got', text: 'text-got', sign: '−' }
 const initials = (n: string) => n.split(' ').map((w) => w[0]).slice(0, 2).join('').toUpperCase()
 const time = (iso: string) => when(iso).split(', ').pop()!
 
-const NAV: [Page, string, string][] = [['overview', 'Home', 'Aaj ki dukaan'], ['customers', 'Khata', 'Grahak'], ['talk', 'Bolo', 'Bolke entry'], ['transactions', 'Hisab', 'Saari entries'], ['settings', 'Profile', 'Settings']]
+const navOf = (tr: Tr): [Page, string, string][] => [['overview', tr('Ghar', 'Home'), tr('Aaj ki dukaan', "Today's shop")], ['customers', tr('Khata', 'Customers'), tr('Grahak', 'Customers')],
+  ['talk', tr('Bolo', 'Speak'), tr('Bolke entry', 'Voice entry')], ['transactions', tr('Hisab', 'Transactions'), tr('Saari entries', 'All entries')], ['settings', tr('Aap', 'Profile'), tr('Settings', 'Settings')]]
 
 export default function App() {
   const [shop, setShop] = useState<Shop | null>(null)
   const [authed, setAuthed] = useState(!!auth.token())
+  const [justIn, setJustIn] = useState(false) // fresh login: open the shop automatically
+  const [lang, setLang] = useState<Lang>(store.get('lang') === 'en' ? 'en' : 'hinglish')
+  const pickLang = (l: Lang) => { store.set('lang', l); setLang(l) } // saved first so the refetch below already uses it
   useEffect(() => { if (authed) api.me().then(setShop).catch(() => {}) }, [authed])
-  const logout = () => { auth.set(null); setShop(null); setAuthed(false) }
-  if (!authed) return <Login done={(t, s) => { auth.set(t); setShop(s); setAuthed(true) }} />
-  return <Ledger shop={shop} logout={logout} />
+  const logout = () => { auth.set(null); setShop(null); setAuthed(false); setJustIn(false) }
+  return (
+    <LangCtx.Provider value={lang}>
+      {authed ? <Ledger shop={shop} logout={logout} lang={lang} setLang={pickLang} autoOpen={justIn} />
+        : <Login done={(t, s) => { auth.set(t); setShop(s); setJustIn(true); setAuthed(true) }} />}
+    </LangCtx.Provider>
+  )
 }
 
 function Login({ done }: { done: (token: string, shop: Shop) => void }) {
+  const tr = useT()
   const [mode, setMode] = useState<'login' | 'signup'>('login')
   const [f, setF] = useState({ shop_name: '', owner: '', phone: '', pin: '', pin2: '', demo: false })
   const [err, setErr] = useState('')
@@ -70,7 +89,7 @@ function Login({ done }: { done: (token: string, shop: Shop) => void }) {
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value })
   const submit = async (e: React.FormEvent) => {
     e.preventDefault(); setErr('')
-    if (mode === 'signup' && f.pin !== f.pin2) return setErr('Dono PIN ek jaise nahi hain.')
+    if (mode === 'signup' && f.pin !== f.pin2) return setErr(tr('Dono PIN ek jaise nahi hain.', 'The two PINs do not match.'))
     setBusy(true)
     try {
       const r = mode === 'login' ? await api.login(f.phone, f.pin)
@@ -80,34 +99,35 @@ function Login({ done }: { done: (token: string, shop: Shop) => void }) {
     setBusy(false)
   }
   const cls = 'h-12 w-full rounded-[10px] border border-line bg-white px-3 text-[16px] outline-none focus:border-navy'
-  const pin = { inputMode: 'numeric' as const, pattern: '\\d{4,6}', minLength: 4, maxLength: 6, type: 'password', required: true, title: '4 se 6 ankon ka PIN' }
+  const pin = { inputMode: 'numeric' as const, pattern: '\\d{4,6}', minLength: 4, maxLength: 6, type: 'password', required: true, title: tr('4 se 6 ankon ka PIN', '4 to 6 digit PIN') }
   return (
     <div className="grid min-h-screen place-items-center px-4 py-10">
       <form onSubmit={submit} className="card flex w-full max-w-[400px] flex-col gap-3 p-6">
         <Logo className="mb-2 text-3xl" />
-        <h1 className="font-display text-[24px] font-extrabold text-navy">{mode === 'login' ? 'Login karein' : 'Naya khata banaiye'}</h1>
+        <h1 className="font-display text-[24px] font-extrabold text-navy">{mode === 'login' ? tr('Login karein', 'Log in') : tr('Naya khata banaiye', 'Create an account')}</h1>
         {mode === 'signup' && <>
-          <label className="grid gap-1 text-sm text-muted">Dukaan ka naam<input required maxLength={80} className={cls} value={f.shop_name} onChange={set('shop_name')} autoComplete="organization" /></label>
-          <label className="grid gap-1 text-sm text-muted">Aapka naam (optional)<input maxLength={80} className={cls} value={f.owner} onChange={set('owner')} autoComplete="name" /></label>
+          <label className="grid gap-1 text-sm text-muted">{tr('Dukaan ka naam', 'Shop name')}<input required maxLength={80} className={cls} value={f.shop_name} onChange={set('shop_name')} autoComplete="organization" /></label>
+          <label className="grid gap-1 text-sm text-muted">{tr('Aapka naam (optional)', 'Your name (optional)')}<input maxLength={80} className={cls} value={f.owner} onChange={set('owner')} autoComplete="name" /></label>
         </>}
-        <label className="grid gap-1 text-sm text-muted">Mobile number<input required inputMode="tel" autoComplete="tel" className={cls} placeholder="98765 43210" value={f.phone} onChange={set('phone')} /></label>
-        <label className="grid gap-1 text-sm text-muted">PIN (4–6 ank)<input {...pin} className={cls} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} value={f.pin} onChange={set('pin')} /></label>
+        <label className="grid gap-1 text-sm text-muted">{tr('Mobile number', 'Mobile number')}<input required inputMode="tel" autoComplete="tel" className={cls} placeholder="98765 43210" value={f.phone} onChange={set('phone')} /></label>
+        <label className="grid gap-1 text-sm text-muted">{tr('PIN (4–6 ank)', 'PIN (4–6 digits)')}<input {...pin} className={cls} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} value={f.pin} onChange={set('pin')} /></label>
         {mode === 'signup' && <>
-          <label className="grid gap-1 text-sm text-muted">PIN dobara<input {...pin} className={cls} autoComplete="new-password" value={f.pin2} onChange={set('pin2')} /></label>
-          <label className="flex items-center gap-2 text-sm text-muted"><input type="checkbox" checked={f.demo} onChange={set('demo')} className="size-4" />Sample grahak daal do (try karne ke liye)</label>
+          <label className="grid gap-1 text-sm text-muted">{tr('PIN dobara', 'Confirm PIN')}<input {...pin} className={cls} autoComplete="new-password" value={f.pin2} onChange={set('pin2')} /></label>
+          <label className="flex items-center gap-2 text-sm text-muted"><input type="checkbox" checked={f.demo} onChange={set('demo')} className="size-4" />{tr('Sample grahak daal do (try karne ke liye)', 'Add sample customers (to try it out)')}</label>
         </>}
         {err && <p role="alert" className="text-sm text-due">{err}</p>}
-        <button disabled={busy} className="btn-red h-12">{busy ? 'Ruko…' : mode === 'login' ? 'Login' : 'Khata banao'}</button>
+        <button disabled={busy} className="btn-red h-12">{busy ? tr('Ruko…', 'Wait…') : mode === 'login' ? tr('Login', 'Log in') : tr('Khata banao', 'Create account')}</button>
         <button type="button" onClick={() => { setMode(mode === 'login' ? 'signup' : 'login'); setErr('') }} className="text-sm font-semibold text-navy underline">
-          {mode === 'login' ? 'Naya khata banaiye' : 'Pehle se khata hai? Login'}</button>
+          {mode === 'login' ? tr('Naya khata banaiye', 'Create a new account') : tr('Pehle se khata hai? Login', 'Already have an account? Log in')}</button>
       </form>
     </div>
   )
 }
 
-function Ledger({ shop: me, logout }: { shop: Shop | null; logout: () => void }) {
+function Ledger({ shop: me, logout, lang, setLang, autoOpen }: { shop: Shop | null; logout: () => void; lang: Lang; setLang: (l: Lang) => void; autoOpen: boolean }) {
+  const tr = useT()
+  const NAV = navOf(tr)
   const [page, setPage] = useState<Page>('overview')
-  const [lang, setLang] = useState<Lang>((store.get('lang') as Lang) || 'hinglish')
   const [dash, setDash] = useState<Dashboard | null>(null)
   const [openCustomer, setOpenCustomer] = useState<number | null>(null)
   const [tick, setTick] = useState(0) // bump to refetch lists
@@ -116,9 +136,11 @@ function Ledger({ shop: me, logout }: { shop: Shop | null; logout: () => void })
   const [shopOpen, setShopOpen] = useState<boolean | null>(null)
   const [shopBusy, setShopBusy] = useState(false)
   const refresh = useCallback(() => { api.dashboard().then(setDash).catch((e) => setErr(e.message)); setTick((t) => t + 1) }, [])
-  useEffect(refresh, [refresh])
-  useEffect(() => { api.shop().then((r) => setShopOpen(r.open)).catch(() => {}) }, [])
-  useEffect(() => store.set('lang', lang), [lang])
+  useEffect(refresh, [refresh, lang]) // server-made text (reminders, reports) follows the language
+  useEffect(() => { // shutter starts down; fresh login opens the shop so it rolls up instead of slamming shut
+    api.shop().then((r) => (r.open || !autoOpen ? setShopOpen(r.open) : api.shopAction('open').then((o) => { setShopOpen(o.open); refresh() })))
+      .catch(() => setShopOpen(false))
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   const go = (p: Page) => { setPage(p); setOpenCustomer(null) }
   const talk = () => { go('talk'); setTalkTick((t) => t + 1) }
@@ -128,6 +150,7 @@ function Ledger({ shop: me, logout }: { shop: Shop | null; logout: () => void })
     setShopBusy(false)
   }
   const closed = shopOpen === false
+  const opening = shopOpen === null // still loading / opening: shutter stays down, says it is opening
   const [, title, eyebrow] = NAV.find((n) => n[0] === page)!
   const today = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }).toUpperCase()
   const openCust = (id: number) => { setPage('customers'); setOpenCustomer(id) }
@@ -151,8 +174,6 @@ function Ledger({ shop: me, logout }: { shop: Shop | null; logout: () => void })
         {/* mobile top bar */}
         <div className="flex items-center justify-between gap-3 border-b border-line px-4 pb-3 pt-3 md:hidden">
           <Logo className="text-[22px]" />
-          {shopOpen && <button disabled={shopBusy} onClick={() => shop('close')} className="flex h-12 items-center gap-1.5 rounded-xl border-2 border-navy px-3 font-display text-[13px] font-bold text-navy">
-            <span className="size-2 rounded-full bg-got" />Band karo</button>}
         </div>
         <header className="flex items-center justify-between gap-6 border-b border-line px-4 py-4 md:px-8 md:py-6">
           <div className="min-w-0 flex-1">
@@ -164,13 +185,13 @@ function Ledger({ shop: me, logout }: { shop: Shop | null; logout: () => void })
           </div>
         </header>
         <div className="flex-1 px-4 pb-28 pt-6 md:p-8">
-          {err && <div className="mb-4 rounded-xl border border-due bg-due-soft p-3 text-ink">Server se connect nahi ho paaya: {err}. Backend chal raha hai? <button className="font-semibold underline" onClick={() => { setErr(''); refresh() }}>Retry</button></div>}
+          {err && <div className="mb-4 rounded-xl border border-due bg-due-soft p-3 text-ink">{tr('Server se connect nahi ho paaya', 'Could not reach the server')}: {err}. <button className="font-semibold underline" onClick={() => { setErr(''); refresh() }}>{tr('Dobara try karo', 'Retry')}</button></div>}
           {page === 'talk' && <Assistant lang={lang} onSaved={refresh} openCustomer={openCust} shopOpen={shopOpen} setShopOpen={setShopOpen} startTick={closed ? 0 : talkTick} />}
-          {page === 'overview' && <div className="flex flex-col gap-8"><Overview dash={dash} seeAll={() => go('transactions')} /><Notes tick={tick} onChange={refresh} /></div>}
+          {page === 'overview' && <div className="flex flex-col gap-8"><Overview dash={dash} seeAll={() => go('transactions')} onStart={talk} />{!(dash && !dash.customer_count) && <Notes tick={tick} onChange={refresh} onStart={talk} />}</div>}
           {page === 'customers' && (openCustomer
-            ? <CustomerDetail id={openCustomer} tick={tick} back={() => setOpenCustomer(null)} />
-            : <Customers tick={tick} open={setOpenCustomer} onCreated={refresh} total={dash?.total_outstanding} />)}
-          {page === 'transactions' && <Transactions tick={tick} />}
+            ? <CustomerDetail id={openCustomer} tick={tick} back={() => setOpenCustomer(null)} onStart={talk} onSaved={refresh} />
+            : <Customers tick={tick} open={setOpenCustomer} onCreated={refresh} total={dash?.total_outstanding} onStart={talk} />)}
+          {page === 'transactions' && <Transactions tick={tick} onStart={talk} />}
           {page === 'settings' && <Settings me={me} logout={logout} lang={lang} setLang={setLang} shopOpen={shopOpen} busy={shopBusy} onClose={() => shop('close')} />}
         </div>
       </main>
@@ -184,18 +205,18 @@ function Ledger({ shop: me, logout }: { shop: Shop | null; logout: () => void })
       </nav>
 
       {/* web: Bolo lives in a floating mic button */}
-      {page !== 'talk' && <button onClick={talk} aria-label="Bolo: voice entry" className="fixed bottom-8 right-8 z-20 hidden size-16 place-items-center rounded-full bg-due text-white shadow-[0_6px_16px_rgba(32,44,67,0.3)] transition hover:scale-105 hover:bg-due-dark md:grid"><Icon n="talk" className="size-7" /></button>}
+      {page !== 'talk' && <button onClick={talk} aria-label={tr('Bolo: voice entry', 'Speak: voice entry')} className="fixed bottom-8 right-8 z-20 hidden size-16 place-items-center rounded-full bg-due text-white shadow-[0_6px_16px_rgba(32,44,67,0.3)] transition hover:scale-105 hover:bg-due-dark md:grid"><Icon n="talk" className="size-7" /></button>}
 
       {/* Closed shop = rolling shutter: rolls down on close, rolls up (bottom to top) on open */}
-      <div aria-hidden={!closed} inert={!closed}
-        className={`shutter fixed inset-0 z-30 flex flex-col px-6 py-8 text-white transition-transform duration-[1400ms] ease-[cubic-bezier(0.65,0,0.35,1)] md:px-12 ${closed ? 'translate-y-0' : 'pointer-events-none -translate-y-full'}`}>
+      <div aria-hidden={!closed && !opening} inert={!closed && !opening}
+        className={`shutter fixed inset-0 z-30 flex flex-col px-6 py-8 text-white transition-transform duration-[1400ms] ease-[cubic-bezier(0.65,0,0.35,1)] md:px-12 ${closed || opening ? 'translate-y-0' : 'pointer-events-none -translate-y-full'}`}>
         <span className="shutter-bar" aria-hidden />
         <Logo className="text-2xl" light />
         <div className="flex max-w-[760px] flex-1 flex-col items-start justify-center gap-6 self-start rounded-xl bg-navy/90 p-6 md:my-auto md:max-h-fit md:p-10">
-          <div className="rounded bg-gold px-2.5 py-1.5 font-display text-[13px] font-extrabold tracking-[0.12em] text-navy">BAND</div>
-          <h2 className="font-display text-6xl font-black leading-[0.92] tracking-[-0.05em] md:text-[104px]">Dukaan band hai.</h2>
-          <p className="text-[19px] leading-relaxed text-mist">Shutter uthaiye. Aapka khata taiyaar hai.</p>
-          <button disabled={shopBusy || !closed} onClick={() => shop('open')} className="btn-red mt-2 h-14 px-8 text-lg"><Icon n="power" className="size-5" />{shopBusy ? 'Khol rahi hoon…' : 'Dukaan kholo'}</button>
+          <div className="rounded bg-gold px-2.5 py-1.5 font-display text-[13px] font-extrabold tracking-[0.12em] text-navy">{!closed ? tr('KHUL RAHI HAI', 'OPENING') : tr('BAND', 'CLOSED')}</div>
+          <h2 className="font-display text-6xl font-black leading-[0.92] tracking-[-0.05em] md:text-[104px]">{!closed ? tr('Dukaan khul rahi hai…', 'Your shop is opening…') : tr('Dukaan band hai.', 'Shop is closed.')}</h2>
+          <p className="text-[19px] leading-relaxed text-mist">{!closed ? tr('Shutter utth raha hai. Aapka khata taiyaar ho raha hai.', 'Raising the shutter. Getting your ledger ready.') : tr('Shutter uthaiye. Aapka khata taiyaar hai.', 'Raise the shutter. Your ledger is ready.')}</p>
+          {!opening && <button disabled={shopBusy || !closed} onClick={() => shop('open')} className="btn-red mt-2 h-14 px-8 text-lg"><Icon n="power" className="size-5" />{shopBusy ? tr('Khol rahi hoon…', 'Opening…') : tr('Dukaan kholo', 'Open shop')}</button>}
         </div>
       </div>
     </div>
@@ -207,14 +228,15 @@ const Logo = ({ className = '', light = false }: { className?: string; light?: b
 )
 
 function ShopCard({ open, busy, onClose, className = '' }: { open: boolean | null; busy: boolean; onClose: () => void; className?: string }) {
+  const tr = useT()
   return (
     <div className={`card flex flex-col gap-3 p-4 ${className}`}>
       <div className="flex flex-col gap-1">
-        <div className="eyebrow tracking-[0.12em]">Meri dukaan</div>
-        <div className={`flex items-center gap-1.5 text-sm font-medium ${open ? 'text-got' : 'text-muted'}`}><span className={`size-2 rounded-full ${open ? 'bg-got' : 'bg-muted'}`} />{open ? 'Khuli hai' : open === false ? 'Band hai' : '…'}</div>
+        <div className="eyebrow tracking-[0.12em]">{tr('Meri dukaan', 'My shop')}</div>
+        <div className={`flex items-center gap-1.5 text-sm font-medium ${open ? 'text-got' : 'text-muted'}`}><span className={`size-2 rounded-full ${open ? 'bg-got' : 'bg-muted'}`} />{open ? tr('Khuli hai', 'Open') : open === false ? tr('Band hai', 'Closed') : '…'}</div>
       </div>
-      {open && <button disabled={busy} onClick={onClose} className="btn-line whitespace-nowrap px-3 text-sm"><Icon n="power" className="size-4" />Dukaan band karo</button>}
-      {VP.loadProfile() && <div className="text-xs text-muted">🔒 Voice lock on</div>}
+      {open && <button disabled={busy} onClick={onClose} className="btn-line whitespace-nowrap px-3 text-sm"><Icon n="power" className="size-4" />{tr('Dukaan band karo', 'Close shop')}</button>}
+      {VP.loadProfile() && <div className="text-xs text-muted">🔒 {tr('Voice lock on', 'Voice lock on')}</div>}
     </div>
   )
 }
@@ -240,8 +262,9 @@ function Stat({ label, value, sub, kind }: { label: string; value: string; sub?:
 
 /** One ledger row: table on desktop, two-line card row on phone. */
 function TxRow({ t, showName = true, clock = false }: { t: Tx; showName?: boolean; clock?: boolean }) {
-  const g = tagOf(t.type === 'CREDIT')
-  const note = t.description || (t.type === 'CREDIT' ? 'Udhaar diya' : 'Payment mila')
+  const tr = useT()
+  const g = tagOf(t.type === 'CREDIT', tr)
+  const note = t.description || (t.type === 'CREDIT' ? tr('Udhaar diya', 'Credit given') : tr('Payment mila', 'Payment received'))
   const at = clock ? time(t.created_at) : when(t.created_at)
   return (
     <li className="grid min-h-16 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-b border-line py-2 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_130px_90px_140px] md:gap-4">
@@ -260,32 +283,83 @@ function TxRow({ t, showName = true, clock = false }: { t: Tx; showName?: boolea
   )
 }
 
+// Flat brand illustrations (navy / red / gold on cream), one per screen
+const ART: Record<string, React.ReactNode> = {
+  shop: <>{/* shop front with shutter half up */}
+    <rect x="30" y="40" width="140" height="96" rx="6" fill="#fff" stroke="#202C43" strokeWidth="3" />
+    <path d="M22 40h156l-10-24H32z" fill="#D84C38" stroke="#202C43" strokeWidth="3" strokeLinejoin="round" />
+    <path d="M46 16v24M78 16v24M110 16v24M142 16v24" stroke="#202C43" strokeWidth="2" opacity=".35" />
+    <rect x="48" y="58" width="104" height="44" rx="3" fill="#D9E2E5" stroke="#202C43" strokeWidth="2.5" />
+    {[64, 72, 80, 88].map((y) => <path key={y} d={`M48 ${y}h104`} stroke="#202C43" strokeWidth="1.5" opacity=".4" />)}
+    <rect x="60" y="108" width="80" height="14" rx="3" fill="#D7A83D" stroke="#202C43" strokeWidth="2.5" />
+    <circle cx="100" cy="115" r="2.5" fill="#202C43" /></>,
+  people: <>{/* two customers and a khata book */}
+    <circle cx="70" cy="52" r="16" fill="#D9E2E5" stroke="#202C43" strokeWidth="3" /><path d="M42 112c0-18 12-30 28-30s28 12 28 30" fill="#D9E2E5" stroke="#202C43" strokeWidth="3" />
+    <circle cx="128" cy="58" r="14" fill="#D7A83D" stroke="#202C43" strokeWidth="3" /><path d="M104 112c0-16 10-26 24-26s24 10 24 26" fill="#D7A83D" stroke="#202C43" strokeWidth="3" />
+    <rect x="62" y="104" width="76" height="30" rx="4" fill="#D84C38" stroke="#202C43" strokeWidth="3" /><path d="M100 104v30" stroke="#202C43" strokeWidth="2.5" />
+    <path d="M150 30l4 8 8 4-8 4-4 8-4-8-8-4 8-4z" fill="#D84C38" /></>,
+  book: <>{/* open ledger with a pen */}
+    <path d="M28 40c24-8 48-8 72 4 24-12 48-12 72-4v88c-24-8-48-8-72 4-24-12-48-12-72-4z" fill="#fff" stroke="#202C43" strokeWidth="3" strokeLinejoin="round" />
+    <path d="M100 44v88" stroke="#202C43" strokeWidth="3" />
+    {[60, 74, 88, 102].map((y) => <path key={y} d={`M42 ${y}c14-4 30-4 44 0M114 ${y}c14-4 30-4 44 0`} stroke="#202C43" strokeWidth="1.8" opacity=".35" fill="none" />)}
+    <rect x="128" y="18" width="12" height="62" rx="3" transform="rotate(35 134 49)" fill="#D7A83D" stroke="#202C43" strokeWidth="2.5" />
+    <text x="64" y="122" fontFamily="IBM Plex Mono, monospace" fontWeight="700" fontSize="14" fill="#D84C38">₹</text></>,
+  receipt: <>{/* receipt with + and − rows */}
+    <path d="M60 16h80v120l-10-6-10 6-10-6-10 6-10-6-10 6-10-6-10 6z" fill="#fff" stroke="#202C43" strokeWidth="3" strokeLinejoin="round" />
+    <path d="M74 40h52" stroke="#202C43" strokeWidth="3" />
+    <text x="74" y="70" fontFamily="IBM Plex Mono, monospace" fontWeight="700" fontSize="15" fill="#D84C38">+ ₹ ——</text>
+    <text x="74" y="94" fontFamily="IBM Plex Mono, monospace" fontWeight="700" fontSize="15" fill="#26765C">− ₹ ——</text>
+    <circle cx="150" cy="104" r="20" fill="#D7A83D" stroke="#202C43" strokeWidth="3" /><path d="M150 94v20M140 104h20" stroke="#202C43" strokeWidth="3" strokeLinecap="round" /></>,
+  bell: <>{/* reminder bell with a check */}
+    <path d="M100 26c-22 0-36 16-36 40v26l-12 16h96l-12-16V66c0-24-14-40-36-40z" fill="#D7A83D" stroke="#202C43" strokeWidth="3" strokeLinejoin="round" />
+    <path d="M88 116a12 12 0 0 0 24 0" fill="none" stroke="#202C43" strokeWidth="3" />
+    <circle cx="140" cy="40" r="15" fill="#26765C" stroke="#202C43" strokeWidth="3" /><path d="M133 40l5 5 9-10" stroke="#fff" strokeWidth="3" fill="none" strokeLinecap="round" strokeLinejoin="round" /></>,
+}
+
+function EmptyState({ art, title, sub, onStart, small = false }: { art: keyof typeof ART; title: string; sub: string; onStart?: () => void; small?: boolean }) {
+  const tr = useT()
+  return (
+    <div className={`flex flex-col items-center justify-center gap-4 text-center ${small ? 'py-8' : 'min-h-[55vh] py-10'}`}>
+      <svg viewBox="0 0 200 150" className={small ? 'w-36' : 'w-52 md:w-64'} role="img" aria-hidden>{ART[art]}</svg>
+      <h2 className={`font-display font-extrabold tracking-[-0.02em] text-navy ${small ? 'text-xl' : 'text-[26px] md:text-[32px]'}`}>{title}</h2>
+      <p className="max-w-[420px] text-[16px] leading-relaxed text-muted">{sub}</p>
+      {onStart && <button onClick={onStart} className="btn-red h-12 px-6"><Icon n="talk" />{tr('Pehli entry shuru karo', 'Start your first entry')}</button>}
+    </div>
+  )
+}
+
 const SectionHead = ({ title, action }: { title: string; action?: React.ReactNode }) => (
   <div className="flex items-center justify-between border-b-2 border-ink pb-2.5">
     <h2 className="font-display text-[19px] font-bold tracking-[-0.02em] text-navy md:text-[26px]">{title}</h2>{action}
   </div>
 )
 
-function Overview({ dash, seeAll }: { dash: Dashboard | null; seeAll: () => void }) {
+function Overview({ dash, seeAll, onStart }: { dash: Dashboard | null; seeAll: () => void; onStart: () => void }) {
+  const tr = useT()
+  if (dash && !dash.customer_count && !dash.recent.length) return <EmptyState art="shop" onStart={onStart}
+    title={tr('Aapki dukaan taiyaar hai', 'Your shop is ready')} sub={tr('Abhi khata khaali hai. Bolo dabaiye aur pehla udhaar ya payment boliye, jaise “Ramesh ko 200 udhaar”.', 'Your ledger is empty. Tap Speak and say your first credit or payment, like “Ramesh 200 credit”.')} />
   const v = (n?: number) => (dash ? rs(n!) : '…')
   return (
     <div className="flex flex-col gap-6 md:gap-8">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-6">
-        <Stat label="Aaj ka udhaar" value={v(dash?.today_credit)} sub="Udhaar diya" kind="due" />
-        <Stat label="Aaj mila" value={v(dash?.today_payments)} sub="Jama hua" kind="got" />
-        <Stat label="Kul baaki udhaar" value={v(dash?.total_outstanding)} sub="Grahakon se lena hai" kind="gold" />
-        <Stat label="Grahak" value={dash ? String(dash.customer_count) : '…'} sub="Khate mein" kind="navy" />
+        <Stat label={tr('Aaj ka udhaar', 'Today\'s credit')} value={v(dash?.today_credit)} sub={tr('Udhaar diya', 'Credit given')} kind="due" />
+        <Stat label={tr('Aaj mila', 'Received today')} value={v(dash?.today_payments)} sub={tr('Jama hua', 'Paid in')} kind="got" />
+        <Stat label={tr('Kul baaki udhaar', 'Total due')} value={v(dash?.total_outstanding)} sub={tr('Grahakon se lena hai', 'To collect from customers')} kind="gold" />
+        <Stat label={tr('Grahak', 'Customers')} value={dash ? String(dash.customer_count) : '…'} sub={tr('Khate mein', 'In your ledger')} kind="navy" />
       </div>
       <section>
-        <SectionHead title="Recent transactions" action={<button onClick={seeAll} className="h-10 font-display text-[15px] font-bold text-navy underline">Sab dekho</button>} />
+        <SectionHead title={tr('Recent transactions', 'Recent transactions')} action={<button onClick={seeAll} className="h-10 font-display text-[15px] font-bold text-navy underline">{tr('Sab dekho', 'See all')}</button>} />
         <ul>{dash?.recent.map((t) => <TxRow key={t.id} t={t} />)}</ul>
-        {dash && !dash.recent.length && <p className="py-8 text-center text-muted">Abhi koi entry nahi. Bolo dabaiye aur shuru kariye.</p>}
+        {dash && !dash.recent.length && <EmptyState small art="receipt" onStart={onStart} title={tr('Aaj koi entry nahi', 'No entries today')} sub={tr('Bolo dabaiye aur aaj ki pehli entry kariye.', 'Tap Speak and make your first entry today.')} />}
       </section>
     </div>
   )
 }
 
 function Assistant({ lang, onSaved, openCustomer, shopOpen, setShopOpen, startTick = 0 }: { lang: Lang; onSaved: () => void; openCustomer: (id: number) => void; shopOpen: boolean | null; setShopOpen: (o: boolean) => void; startTick?: number }) {
+  const tr = useT()
+  const NUDGE = tr('Kya aap kuch entry karna chahte hain? Bataiye.', 'Do you want to make an entry? Go ahead.')
+  const NOT_OWNER = tr('Yeh awaaz maalik ki nahi lagti. Sirf maalik entry kar sakte hain.', "This doesn't sound like the owner. Only the owner can make entries.")
   const [phase, setPhase] = useState<Phase>('idle')
   const [bot, setBot] = useState('')
   const [heard, setHeard] = useState('')
@@ -315,13 +389,13 @@ function Assistant({ lang, onSaved, openCustomer, shopOpen, setShopOpen, startTi
     setPhase('listening'); setHeard('')
     listen(lang, setHeard, (l) => (listener.current = l), silenceMs)
       .then(async (t) => {
-        if (!t && lastUnclear) { setBot('Saaf sunai nahi diya, shor bahut hai. Dobara boliye.'); await speak('Saaf sunai nahi diya. Dobara boliye.', lang); return hear(silenceMs, onSilence) }
+        if (!t && lastUnclear) { setBot(tr('Saaf sunai nahi diya, shor bahut hai. Dobara boliye.', "Couldn't hear clearly, too much noise. Please say it again.")); await speak(tr('Saaf sunai nahi diya. Dobara boliye.', "Couldn't hear clearly. Please say it again."), lang); return hear(silenceMs, onSilence) }
         if (!t) return onSilence ? onSilence() : setPhase('waiting')
         if (!ownerSaid(t)) { await speak(NOT_OWNER, lang); setBot(NOT_OWNER); return hear(silenceMs, onSilence) }
         answer.current?.(t)
       })
       .catch((e) => { if (e.message === 'not-allowed') setMicOk(false); setPhase('waiting') })
-  }, [lang])
+  }, [lang]) // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Wait for the next user reply: voice, a button, or typing — whichever comes first.
    *  silenceMs: if nobody talks in time, run onSilence (e.g. a nudge) instead of just waiting. */
@@ -341,7 +415,7 @@ function Assistant({ lang, onSaved, openCustomer, shopOpen, setShopOpen, startTi
       if (session.current !== id) return null
       const r = (await api.yesno(a)).answer
       if (r) return r === 'yes'
-      await say('Haan ya nahi boliye.')
+      await say(tr('Haan ya nahi boliye.', 'Please say yes or no.'))
     }
     return false
   }
@@ -351,7 +425,7 @@ function Assistant({ lang, onSaved, openCustomer, shopOpen, setShopOpen, startTi
     let p: Preview
     try { p = await api.preview(text, customerId, lastAlternatives[0] === text ? lastAlternatives : [], lastCustomer.current, item) } catch (e) {
       if (!navigator.onLine || e instanceof TypeError) { // network down: keep the sentence, process when back online
-        setQueue((q) => [...q, text]); await say('Internet nahi hai. Entry yaad rakh li, net aate hi karenge.'); setPhase('idle'); return
+        setQueue((q) => [...q, text]); await say(tr('Internet nahi hai. Entry yaad rakh li, net aate hi karenge.', 'No internet. I saved the entry and will add it when you\'re back online.')); setPhase('idle'); return
       }
       setBot(`Error: ${(e as Error).message}`); setPhase('idle'); return
     }
@@ -370,31 +444,31 @@ function Assistant({ lang, onSaved, openCustomer, shopOpen, setShopOpen, startTi
         const ok = await yesNo(id)
         if (ok === null) return
         if (!ok && p.status === 'new_customer') { // maybe the mic misheard an existing name: learn it ('remix' -> Ramesh)
-          await say('Kis grahak ki entry thi? Naam boliye, ya cancel boliye.')
+          await say(tr('Kis grahak ki entry thi? Naam boliye, ya cancel boliye.', 'Which customer was it for? Say the name, or say cancel.'))
           const a = await ask()
           if (session.current !== id) return
           const found = (await api.yesno(a)).answer === 'no' ? undefined : (await api.customers(a))[0]
           if (found) { await api.alias(p.name!, found.id); return handle(text, id, found.id) }
         }
-        if (!ok) { setPreview(null); await say('Theek hai, entry radd kar di.'); break }
+        if (!ok) { setPreview(null); await say(tr('Theek hai, entry radd kar di.', 'Okay, entry cancelled.')); break }
         try {
           const r = await api.save({ customer_id: p.customer?.id, new_customer_name: p.customer ? undefined : p.name!, type: p.intent, amount: p.amount!, description: p.items || text, request_id: requestId })
           setPreview(null); setSaved(r.customer); onSaved()
-          if (r.customer.phone) setLink({ href: r.receipt_link, label: `${r.customer.name} ko WhatsApp receipt bhejo` })
+          if (r.customer.phone) setLink({ href: r.receipt_link, label: tr(`${r.customer.name} ko WhatsApp receipt bhejo`, `Send WhatsApp receipt to ${r.customer.name}`) })
           await say(r.say)
-        } catch (e) { await say(`Entry save nahi hui: ${(e as Error).message}`) }
+        } catch (e) { await say(`${tr('Entry save nahi hui', 'Entry not saved')}: ${(e as Error).message}`) }
         break
       }
       case 'multi': {
         const ok = await yesNo(id)
         if (ok === null) return
-        if (!ok) { setPreview(null); await say('Theek hai, sab radd kar diya.'); break }
+        if (!ok) { setPreview(null); await say(tr('Theek hai, sab radd kar diya.', 'Okay, all cancelled.')); break }
         try {
           for (const [i, e] of p.entries!.entries())
             await api.save({ customer_id: e.customer.id, type: e.intent, amount: e.amount, description: e.items || undefined, request_id: `${requestId}-${i}` })
           setPreview(null); onSaved()
-          await say(`Ho gaya! ${p.entries!.length} entry save ho gayi.`)
-        } catch (e) { await say(`Kuch entry save nahi hui: ${(e as Error).message}`) }
+          await say(tr(`Ho gaya! ${p.entries!.length} entry save ho gayi.`, `Done! ${p.entries!.length} entries saved.`))
+        } catch (e) { await say(`${tr('Kuch entry save nahi hui', 'Some entries were not saved')}: ${(e as Error).message}`) }
         break
       }
       case 'missing_item': { const a = await ask(); if (session.current === id) return handle(text, id, customerId, a); return }
@@ -407,17 +481,17 @@ function Assistant({ lang, onSaved, openCustomer, shopOpen, setShopOpen, startTi
         } catch (e) { await say(`Error: ${(e as Error).message}`) }
         break
       }
-      case 'remind': setLink({ href: p.link!, label: `${p.customer!.name} ko WhatsApp reminder bhejo` }); break
+      case 'remind': setLink({ href: p.link!, label: tr(`${p.customer!.name} ko WhatsApp reminder bhejo`, `Send WhatsApp reminder to ${p.customer!.name}`) }); break
       case 'ambiguous': {
         const a = await ask()
         if (session.current !== id) return
         const pick = a.startsWith('#') ? Number(a.slice(1)) : (await api.customers(a)).find((c) => p.matches!.some((m) => m.id === c.id))?.id
         if (pick) return handle(text, id, pick)
-        await say('Grahak nahi mila. Entry radd kar di.'); setPreview(null)
+        await say(tr('Grahak nahi mila. Entry radd kar di.', 'Customer not found. Entry cancelled.')); setPreview(null)
         break
       }
       case 'missing_amount': { const a = await ask(); if (session.current === id) return handle(`${text} ${a}`, id, customerId) ; return }
-      case 'missing_customer': { const a = await ask(); if (session.current === id) return handle(`${a} ko ${text}`, id) ; return }
+      case 'missing_customer': { const a = await ask(); if (session.current === id) return handle(lang === 'en' ? `${a} ${text}` : `${a} ko ${text}`, id) ; return }
       case 'unclear': case 'invalid_amount': { const a = await ask(); if (session.current === id) return handle(a, id) ; return }
       default: if (p.customer && p.status === 'answer') setSaved(p.customer)
     }
@@ -430,7 +504,7 @@ function Assistant({ lang, onSaved, openCustomer, shopOpen, setShopOpen, startTi
     const id = ++session.current
     setPreview(null); setSaved(null)
     if (first) return handle(first, id)
-    await say(greeted ? 'Hmm?' : 'Namaste! Aaj kya entry karni hai?')
+    await say(greeted ? 'Hmm?' : tr('Namaste! Aaj kya entry karni hai?', 'Hello! What entry do you want to make today?'))
     greeted = true
     if (session.current !== id) return
     const t = await ask(micOk, 5000, async () => { // 5 s of silence: nudge once, then keep listening
@@ -442,7 +516,7 @@ function Assistant({ lang, onSaved, openCustomer, shopOpen, setShopOpen, startTi
     if (session.current === id) await handle(t, id)
   }
 
-  const stop = () => { session.current++; answer.current = null; barged.current = ''; listener.current?.stop(); speechSynthesis.cancel(); setPreview(null); setPhase('idle'); setBot('Ruk gayi. Mic dabaiye aur dobara boliye.') }
+  const stop = () => { session.current++; answer.current = null; barged.current = ''; listener.current?.stop(); speechSynthesis.cancel(); setPreview(null); setPhase('idle'); setBot(tr('Ruk gayi. Mic dabaiye aur dobara boliye.', 'Stopped. Tap the mic and speak again.')) }
   const reply = (s: string) => (answer.current ? answer.current(s) : start(s))
   const busy = phase !== 'idle'
 
@@ -456,18 +530,19 @@ function Assistant({ lang, onSaved, openCustomer, shopOpen, setShopOpen, startTi
   }, [handsFree, micOk, phase, lang]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const confirming = preview && ['confirm', 'new_customer'].includes(preview.status)
-  const label = { idle: 'Dabao aur bolo', speaking: 'BolKhata bol rahi hai…', listening: 'Sun rahi hoon…', waiting: micOk ? 'Mic dabaiye ya neeche chuniye' : 'Neeche chuniye ya likhiye', thinking: 'Samajh rahi hoon…' }[phase]
-  const g = preview?.intent ? tagOf(preview.intent === 'CREDIT') : null
+  const label = { idle: tr('Dabao aur bolo', 'Tap and speak'), speaking: tr('BolKhata bol rahi hai…', 'BolKhata is speaking…'), listening: tr('Sun rahi hoon…', 'Listening…'),
+    waiting: micOk ? tr('Mic dabaiye ya neeche chuniye', 'Tap the mic or choose below') : tr('Neeche chuniye ya likhiye', 'Choose or type below'), thinking: tr('Samajh rahi hoon…', 'Thinking…') }[phase]
+  const g = preview?.intent ? tagOf(preview.intent === 'CREDIT', tr) : null
   return (
     <div className="mx-auto flex max-w-[640px] flex-col items-center gap-6 text-center md:pt-4">
       {!confirming && <>
         <div className="flex flex-col items-center gap-3">
-          <div className="hidden font-display text-[44px] font-extrabold leading-[1.12] tracking-[-0.03em] text-navy [text-wrap:balance] md:block">Aap bolo, khata likhega.</div>
-          <p className="max-w-[460px] text-base leading-relaxed text-muted md:text-[17px]">Rakam, grahak ka naam, aur udhaar ya jama. Hindi ya Hinglish, jaise aap bolte ho.</p>
+          <div className="hidden font-display text-[44px] font-extrabold leading-[1.12] tracking-[-0.03em] text-navy [text-wrap:balance] md:block">{tr('Aap bolo, khata likhega.', 'You speak, the ledger writes.')}</div>
+          <p className="max-w-[460px] text-base leading-relaxed text-muted md:text-[17px]">{tr('Rakam, grahak ka naam, aur udhaar ya jama. Hindi ya Hinglish, jaise aap bolte ho.', 'Amount, customer name, and credit or payment. Just say it the way you talk.')}</p>
         </div>
         <button
           onClick={() => (phase === 'idle' ? start() : phase === 'waiting' && micOk ? hear() : phase === 'listening' ? listener.current?.stop() : stop())}
-          aria-label={phase === 'listening' ? 'Stop listening' : 'Start voice entry'}
+          aria-label={phase === 'listening' ? tr('Sunna band karo', 'Stop listening') : tr('Bolke entry shuru karo', 'Start voice entry')}
           className={`relative grid size-32 place-items-center rounded-full text-white shadow-[0_6px_16px_rgba(32,44,67,0.22)] transition-colors duration-200 md:size-[136px] ${phase === 'listening' ? 'bg-navy' : 'bg-due hover:bg-due-dark'}`}>
           {phase === 'listening' && <><span className="ring-pulse absolute inset-0 rounded-full border-2 border-navy" /><span className="ring-pulse absolute inset-0 rounded-full border-2 border-navy [animation-delay:.7s]" /></>}
           {phase === 'speaking' || phase === 'thinking'
@@ -481,25 +556,25 @@ function Assistant({ lang, onSaved, openCustomer, shopOpen, setShopOpen, startTi
 
       {confirming && g && (
         <div className="flex w-full max-w-[520px] flex-col gap-5 text-left">
-          <div className="flex flex-col gap-1.5"><div className="eyebrow">Aapne kaha</div><div className="text-lg font-medium leading-snug md:text-[22px]">“{heard}”</div></div>
+          <div className="flex flex-col gap-1.5"><div className="eyebrow">{tr('Aapne kaha', 'You said')}</div><div className="text-lg font-medium leading-snug md:text-[22px]">“{heard}”</div></div>
           {bot && <p className="font-display text-lg font-bold text-navy" aria-live="polite">{bot}</p>}
           <div className="card flex flex-col gap-4 p-4 md:p-6">
-            {preview.duplicate && <div className="rounded bg-gold/30 px-3 py-1.5 text-sm text-navy">⚠️ Shayad duplicate: yahi entry abhi kuch minute pehle bhi hui</div>}
+            {preview.duplicate && <div className="rounded bg-gold/30 px-3 py-1.5 text-sm text-navy">⚠️ {tr('Shayad duplicate: yahi entry abhi kuch minute pehle bhi hui', 'Possible duplicate: the same entry was made a few minutes ago')}</div>}
             {preview.risk && <div className="rounded bg-due-soft px-3 py-1.5 text-sm text-due">🚩 {preview.risk}</div>}
             <div className="flex items-center justify-between gap-3">
               <span className={`tag ${g.cls}`}>{g.tag}</span>
-              <span className="font-mono text-sm font-medium text-muted">Aaj · abhi</span>
+              <span className="font-mono text-sm font-medium text-muted">{tr('Aaj · abhi', 'Today · now')}</span>
             </div>
             <div className={`font-mono text-[44px] font-bold leading-none tracking-[-0.02em] md:text-[56px] ${g.text}`}>{g.sign}{rs(preview.amount!)}</div>
             <dl className="flex flex-col border-t-2 border-ink">
-              <div className="flex justify-between border-b border-line py-3"><dt className="text-muted">Grahak</dt><dd className="font-semibold">{preview.customer?.name ?? preview.name}{preview.status === 'new_customer' && <span className="tag ml-2 bg-mist text-navy">NAYA</span>}</dd></div>
-              {preview.customer && <div className="flex justify-between border-b border-line py-3"><dt className="text-muted">Baaki</dt><dd className="font-mono">{rs(preview.customer.balance)} → <b>{rs(preview.new_balance!)}</b></dd></div>}
-              <div className="flex justify-between pt-3"><dt className="text-muted">Note</dt><dd>{preview.items || '—'}</dd></div>
+              <div className="flex justify-between border-b border-line py-3"><dt className="text-muted">{tr('Grahak', 'Customer')}</dt><dd className="font-semibold">{preview.customer?.name ?? preview.name}{preview.status === 'new_customer' && <span className="tag ml-2 bg-mist text-navy">{tr('NAYA', 'NEW')}</span>}</dd></div>
+              {preview.customer && <div className="flex justify-between border-b border-line py-3"><dt className="text-muted">{tr('Baaki', 'Due')}</dt><dd className="font-mono">{rs(preview.customer.balance)} → <b>{rs(preview.new_balance!)}</b></dd></div>}
+              <div className="flex justify-between pt-3"><dt className="text-muted">{tr('Note', 'Note')}</dt><dd>{preview.items || '—'}</dd></div>
             </dl>
           </div>
           <div className="flex flex-col-reverse gap-3 md:flex-row">
-            <button onClick={() => reply('nahi')} className="btn-line h-[52px] md:h-11">Dobara bolo</button>
-            <button onClick={() => reply('haan')} className="btn-red h-[52px] flex-1 md:h-11">Haan, save karo</button>
+            <button onClick={() => reply('nahi')} className="btn-line h-[52px] md:h-11">{tr('Dobara bolo', 'Say again')}</button>
+            <button onClick={() => reply('haan')} className="btn-red h-[52px] flex-1 md:h-11">{tr('Haan, save karo', 'Yes, save')}</button>
           </div>
         </div>
       )}
@@ -509,22 +584,22 @@ function Assistant({ lang, onSaved, openCustomer, shopOpen, setShopOpen, startTi
           {preview.matches!.map((m) => (
             <button key={m.id} onClick={() => reply(`#${m.id}`)} className="card flex items-center gap-3 px-4 py-3 text-left hover:bg-mist">
               <span className="grid size-10 place-items-center rounded-full bg-mist font-display text-sm font-extrabold text-navy">{initials(m.name)}</span>
-              <span><span className="block font-semibold">{m.name}</span><span className="font-mono text-sm text-muted">Baaki {rs(m.balance)}</span></span>
+              <span><span className="block font-semibold">{m.name}</span><span className="font-mono text-sm text-muted">{tr('Baaki', 'Due')} {rs(m.balance)}</span></span>
             </button>
           ))}
         </div>
       )}
       {preview?.status === 'multi' && (
         <div className="card w-full p-4 text-left">
-          <ul>{preview.entries!.map((e, i) => { const t = tagOf(e.intent === 'CREDIT'); return (
+          <ul>{preview.entries!.map((e, i) => { const t = tagOf(e.intent === 'CREDIT', tr); return (
             <li key={i} className="flex items-center justify-between gap-3 border-b border-line py-3 last:border-0">
               <div className="min-w-0"><div className="truncate font-semibold">{e.customer.name}</div>
-                <div className="text-sm text-muted">{e.items ? `${e.items} · ` : ''}baaki → <span className="font-mono">{rs(e.new_balance)}</span></div></div>
+                <div className="text-sm text-muted">{e.items ? `${e.items} · ` : ''}{tr('baaki', 'due')} → <span className="font-mono">{rs(e.new_balance)}</span></div></div>
               <div className="flex flex-col items-end gap-1"><span className={`font-mono font-semibold ${t.text}`}>{t.sign}{rs(e.amount)}</span><span className={`tag text-[10px] ${t.cls}`}>{t.tag}</span></div>
             </li>) })}</ul>
           <div className="mt-4 flex gap-3">
-            <button onClick={() => reply('nahi')} className="btn-line">Nahi</button>
-            <button onClick={() => reply('haan')} className="btn-red flex-1">Haan, sab save karo</button>
+            <button onClick={() => reply('nahi')} className="btn-line">{tr('Nahi', 'No')}</button>
+            <button onClick={() => reply('haan')} className="btn-red flex-1">{tr('Haan, sab save karo', 'Yes, save all')}</button>
           </div>
         </div>
       )}
@@ -534,13 +609,13 @@ function Assistant({ lang, onSaved, openCustomer, shopOpen, setShopOpen, startTi
       {link && <a href={link.href} target="_blank" rel="noreferrer" className="flex h-12 w-full items-center justify-center rounded-xl bg-got font-display font-bold text-white no-underline">💬 {link.label}</a>}
       {saved && (
         <button onClick={() => openCustomer(saved.id)} className="card flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-mist">
-          <span><b>{saved.name}</b> · total baaki <span className="font-mono font-semibold text-due">{rs(saved.balance)}</span></span>
-          <span className="font-display font-bold text-navy underline">Khata dekho</span>
+          <span><b>{saved.name}</b> · {tr('total baaki', 'total due')} <span className="font-mono font-semibold text-due">{rs(saved.balance)}</span></span>
+          <span className="font-display font-bold text-navy underline">{tr('Khata dekho', 'View account')}</span>
         </button>
       )}
       {queue.length > 0 && (
         <div className="card w-full p-3 text-left">
-          <div className="eyebrow mb-2">Offline mein boli gayi entries ({queue.length})</div>
+          <div className="eyebrow mb-2">{tr('Offline mein boli gayi entries', 'Entries spoken while offline')} ({queue.length})</div>
           {queue.map((q, i) => (
             <button key={i} disabled={busy} onClick={() => { setQueue((x) => x.filter((_, j) => j !== i)); start(q) }} className="mb-1 block w-full truncate rounded-lg border border-line px-3 py-2 text-left text-sm hover:bg-mist">▶ {q}</button>
           ))}
@@ -549,27 +624,27 @@ function Assistant({ lang, onSaved, openCustomer, shopOpen, setShopOpen, startTi
       {!micOk && (
         <div className="w-full rounded-xl border border-gold bg-gold/15 p-3 text-left text-sm">
           {canListen
-            ? <>🎤 Microphone blocked. Chrome address bar mein 🔒 icon → <b>Microphone → Allow</b> karke page reload kariye. Tab tak neeche ke sample ya typing se chalaiye.</>
-            : <>Yeh browser voice input support nahi karta. Chrome use kariye, ya neeche ke sample / typing se chalaiye.</>}
+            ? <>🎤 {tr('Microphone blocked. Chrome address bar mein 🔒 icon →', 'Microphone blocked. In the Chrome address bar tap the 🔒 icon →')} <b>Microphone → Allow</b> {tr('karke page reload kariye. Tab tak neeche ke sample ya typing se chalaiye.', 'and reload the page. Until then use the samples or typing below.')}</>
+            : <>{tr('Yeh browser voice input support nahi karta. Chrome use kariye, ya neeche ke sample / typing se chalaiye.', "This browser doesn't support voice input. Use Chrome, or the samples / typing below.")}</>}
         </div>
       )}
 
       <div className="flex w-full flex-wrap items-center justify-center gap-2">
-        {shopOpen && <button disabled={busy} onClick={() => start('kya bhool raha hoon')} className="chip border-navy text-navy hover:bg-mist disabled:opacity-50">🤔 Kya bhool raha hoon?</button>}
+        {shopOpen && <button disabled={busy} onClick={() => start(tr('kya bhool raha hoon', 'what am I forgetting'))} className="chip border-navy text-navy hover:bg-mist disabled:opacity-50">🤔 {tr('Kya bhool raha hoon?', 'What am I forgetting?')}</button>}
         {micOk && <label className="chip flex cursor-pointer items-center gap-2 border-line bg-white text-navy">
           <input type="checkbox" checked={handsFree} onChange={(e) => setHandsFree(e.target.checked)} className="size-4 accent-[#202C43]" />
-          Hands-free “Bol Khata”{handsFree && phase === 'idle' ? ' · sun rahi hoon' : ''}
+          Hands-free “Bol Khata”{handsFree && phase === 'idle' ? tr(' · sun rahi hoon', ' · listening') : ''}
         </label>}
       </div>
       <form onSubmit={(e) => { e.preventDefault(); if (typed.trim()) { reply(typed.trim()); setTyped('') } }} className="flex h-12 w-full items-center gap-2 rounded-[10px] border border-line bg-white pl-3.5 pr-1.5">
-        <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Ya yahan likhiye…" aria-label="Type a transaction" className="min-w-0 flex-1 bg-transparent outline-none" />
-        <button className="h-9 rounded-lg bg-navy px-4 font-display text-sm font-bold text-white">Bhejo</button>
+        <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder={tr('Ya yahan likhiye…', 'Or type here…')} aria-label={tr('Entry likhiye', 'Type a transaction')} className="min-w-0 flex-1 bg-transparent outline-none" />
+        <button className="h-9 rounded-lg bg-navy px-4 font-display text-sm font-bold text-white">{tr('Bhejo', 'Send')}</button>
       </form>
       {!busy && !confirming && (
         <div className="flex w-full flex-col items-center gap-3">
-          <div className="eyebrow">Aise bolke dekho</div>
+          <div className="eyebrow">{tr('Aise bolke dekho', 'Try saying')}</div>
           <div className="flex flex-col items-stretch gap-2 self-stretch md:flex-row md:flex-wrap md:justify-center md:self-auto">
-            {SAMPLES.map((s) => <button key={s} onClick={() => start(s)} className="min-h-11 rounded-xl border border-line bg-white px-4 py-2 text-left text-[15px] hover:bg-mist">“{s}”</button>)}
+            {(lang === 'en' ? SAMPLES_EN : SAMPLES).map((s) => <button key={s} onClick={() => start(s)} className="min-h-11 rounded-xl border border-line bg-white px-4 py-2 text-left text-[15px] hover:bg-mist">“{s}”</button>)}
           </div>
         </div>
       )}
@@ -585,34 +660,41 @@ function Chips<T extends string>({ value, set, opts }: { value: T; set: (v: T) =
   )
 }
 
-function Customers({ tick, open, onCreated, total }: { tick: number; open: (id: number) => void; onCreated: () => void; total?: number }) {
+function Customers({ tick, open, onCreated, total, onStart }: { tick: number; open: (id: number) => void; onCreated: () => void; total?: number; onStart: () => void }) {
+  const tr = useT()
   const [q, setQ] = useState('')
   const [list, setList] = useState<Customer[]>([])
   const [adding, setAdding] = useState(false)
   const [f, setF] = useState<'all' | 'due' | 'clear'>('all')
-  useEffect(() => { const t = setTimeout(() => api.customers(q).then(setList), 200); return () => clearTimeout(t) }, [q, tick])
+  const [fetched, setFetched] = useState(false)
+  useEffect(() => { const t = setTimeout(() => api.customers(q).then((l) => { setList(l); setFetched(true) }), 200); return () => clearTimeout(t) }, [q, tick])
   const rows = list.filter((c) => f === 'all' || (f === 'due' ? c.balance > 0 : c.balance <= 0))
+  if (fetched && !list.length && !q && !adding) return (
+    <div><EmptyState art="people" onStart={onStart} title={tr('Abhi koi grahak nahi', 'No customers yet')}
+      sub={tr('Pehli entry boliye, grahak apne aap ban jayega. Ya haath se naya grahak jodiye.', 'Speak your first entry and the customer is created for you. Or add one by hand.')} />
+      <div className="-mt-6 flex justify-center"><button onClick={() => setAdding(true)} className="btn-line">{tr('+ Naya grahak', '+ New customer')}</button></div></div>
+  )
   return (
     <div className="flex flex-col gap-4 md:gap-6">
       <div className="flex flex-wrap items-center justify-between gap-3 md:gap-4">
         <label className="flex h-12 w-full items-center gap-2.5 rounded-[10px] border border-line bg-white px-3.5 md:w-[380px]">
           <Icon n="search" className="size-[18px] flex-none text-muted" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Grahak ka naam" aria-label="Search customers" className="min-w-0 flex-1 bg-transparent outline-none" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr('Grahak ka naam', 'Customer name')} aria-label={tr('Grahak dhundho', 'Search customers')} className="min-w-0 flex-1 bg-transparent outline-none" />
         </label>
         <div className="flex flex-wrap gap-2">
-          <Chips value={f} set={setF} opts={[['all', 'Sab'], ['due', 'Baaki'], ['clear', 'Clear']]} />
-          <button onClick={() => setAdding(!adding)} className="chip border-due bg-due text-white">+ Naya grahak</button>
+          <Chips value={f} set={setF} opts={[['all', tr('Sab', 'All')], ['due', tr('Baaki', 'Due')], ['clear', tr('Clear', 'Clear')]]} />
+          <button onClick={() => setAdding(!adding)} className="chip border-due bg-due text-white">{tr('+ Naya grahak', '+ New customer')}</button>
         </div>
       </div>
       {adding && <AddCustomer done={() => { setAdding(false); onCreated() }} />}
       <div>
         <div className="eyebrow hidden grid-cols-[minmax(0,2fr)_minmax(0,1.2fr)_minmax(0,1fr)_180px] gap-4 border-b-2 border-ink pb-2.5 tracking-[0.12em] md:grid">
-          <div>Grahak</div><div>Phone</div><div>Last entry</div><div className="text-right">Hisaab</div>
+          <div>{tr('Grahak', 'Customer')}</div><div>{tr('Phone', 'Phone')}</div><div>{tr('Last entry', 'Last entry')}</div><div className="text-right">{tr('Hisaab', 'Balance')}</div>
         </div>
         <ul className="border-t-2 border-ink md:border-t-0">
           {rows.map((c) => {
             const due = c.balance > 0
-            const tg = due ? { tag: 'BAAKI', cls: 'bg-due-soft text-due', text: 'text-due' } : c.balance < 0 ? { tag: 'ADVANCE', cls: 'bg-got-soft text-got', text: 'text-got' } : { tag: 'CLEAR', cls: 'bg-mist text-navy', text: 'text-navy' }
+            const tg = due ? { tag: tr('BAAKI', 'DUE'), cls: 'bg-due-soft text-due', text: 'text-due' } : c.balance < 0 ? { tag: tr('ADVANCE', 'ADVANCE'), cls: 'bg-got-soft text-got', text: 'text-got' } : { tag: tr('CLEAR', 'CLEAR'), cls: 'bg-mist text-navy', text: 'text-navy' }
             return (
               <li key={c.id}>
                 <button onClick={() => open(c.id)} className="grid min-h-16 w-full grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-3 border-b border-line text-left hover:bg-white/60 md:grid-cols-[minmax(0,2fr)_minmax(0,1.2fr)_minmax(0,1fr)_180px] md:gap-4">
@@ -620,7 +702,7 @@ function Customers({ tick, open, onCreated, total }: { tick: number; open: (id: 
                     <span className="grid size-10 flex-none place-items-center rounded-full bg-mist font-display text-sm font-extrabold text-navy">{initials(c.name)}</span>
                     <span className="hidden truncate text-[17px] font-semibold md:block">{c.name}</span>
                   </div>
-                  <div className="min-w-0 md:hidden"><div className="truncate font-semibold">{c.name}</div><div className="text-[13px] text-muted">{c.last_activity ? when(c.last_activity) : 'Abhi koi entry nahi'}</div></div>
+                  <div className="min-w-0 md:hidden"><div className="truncate font-semibold">{c.name}</div><div className="text-[13px] text-muted">{c.last_activity ? when(c.last_activity) : tr('Abhi koi entry nahi', 'No entries yet')}</div></div>
                   <div className="hidden font-mono text-[15px] text-muted md:block">{c.phone || '—'}</div>
                   <div className="hidden text-[15px] text-muted md:block">{c.last_activity ? when(c.last_activity) : '—'}</div>
                   <div className="flex flex-col items-end gap-1 md:flex-row md:items-center md:justify-end md:gap-2.5">
@@ -631,11 +713,11 @@ function Customers({ tick, open, onCreated, total }: { tick: number; open: (id: 
               </li>
             )
           })}
-          {!rows.length && <li className="p-6 text-center text-muted">Koi grahak nahi mila</li>}
+          {!rows.length && <li className="p-6 text-center text-muted">{tr('Koi grahak nahi mila', 'No customers found')}</li>}
         </ul>
         {total !== undefined && (
           <div className="-mt-px flex justify-between gap-4 border-t-2 border-ink pt-3.5">
-            <div className="eyebrow tracking-[0.12em]">Total due</div>
+            <div className="eyebrow tracking-[0.12em]">{tr('Total due', 'Total due')}</div>
             <div className="font-mono text-[19px] font-bold text-navy">{rs(total)}</div>
           </div>
         )}
@@ -645,6 +727,7 @@ function Customers({ tick, open, onCreated, total }: { tick: number; open: (id: 
 }
 
 function AddCustomer({ done }: { done: () => void }) {
+  const tr = useT()
   const [f, setF] = useState({ name: '', phone: '', opening_balance: '' })
   const [err, setErr] = useState('')
   const submit = (e: React.FormEvent) => {
@@ -654,48 +737,79 @@ function AddCustomer({ done }: { done: () => void }) {
   const cls = 'h-11 rounded-[10px] border border-line bg-white px-3 outline-none focus:border-navy'
   return (
     <form onSubmit={submit} className="card grid gap-2 p-4 sm:grid-cols-4">
-      <input required className={cls} placeholder="Naam" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
-      <input className={cls} placeholder="Phone (optional)" inputMode="tel" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} />
-      <input className={cls} placeholder="Purana baaki ₹" type="number" min="0" step="any" value={f.opening_balance} onChange={(e) => setF({ ...f, opening_balance: e.target.value })} />
-      <button className="btn-red">Save karo</button>
+      <input required className={cls} placeholder={tr('Naam', 'Name')} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
+      <input className={cls} placeholder={tr('Phone (optional)', 'Phone (optional)')} inputMode="tel" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} />
+      <input className={cls} placeholder={tr('Purana baaki ₹', 'Opening due ₹')} type="number" min="0" step="any" value={f.opening_balance} onChange={(e) => setF({ ...f, opening_balance: e.target.value })} />
+      <button className="btn-red">{tr('Save karo', 'Save')}</button>
       {err && <p className="text-sm text-due sm:col-span-4">{err}</p>}
     </form>
   )
 }
 
-function CustomerDetail({ id, tick, back }: { id: number; tick: number; back: () => void }) {
+const RELATIONS: [string, string][] = [['Regular', 'Regular'], ['Padosi', 'Neighbour'], ['Rishtedaar', 'Relative'], ['Dost', 'Friend'], ['Dukaandaar', 'Shopkeeper']]
+
+function EditCustomer({ c, done }: { c: Customer; done: (updated?: Customer) => void }) {
+  const tr = useT()
+  const [f, setF] = useState({ name: c.name, title: c.title ?? '', phone: c.phone ?? '', relation: c.relation ?? '' })
+  const [err, setErr] = useState('')
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value })
+  const submit = (e: React.FormEvent) => { e.preventDefault(); api.editCustomer(c.id, f).then(done).catch((x) => setErr(x.message)) }
+  const cls = 'h-11 w-full rounded-[10px] border border-line bg-white px-3 text-[16px] text-ink outline-none focus:border-navy'
+  return (
+    <form onSubmit={submit} className="card grid gap-3 p-4 sm:grid-cols-2 md:p-6">
+      <label className="grid gap-1 text-sm text-muted">{tr('Naam', 'Name')}<input required maxLength={80} className={cls} value={f.name} onChange={set('name')} /></label>
+      <label className="grid gap-1 text-sm text-muted">{tr('Title (ji, bhaiya, aunty)', 'Title (Mr, Mrs, uncle)')}<input maxLength={30} className={cls} value={f.title} onChange={set('title')} /></label>
+      <label className="grid gap-1 text-sm text-muted">{tr('Phone', 'Phone')}<input inputMode="tel" maxLength={20} className={cls} value={f.phone} onChange={set('phone')} /></label>
+      <label className="grid gap-1 text-sm text-muted">{tr('Rishta', 'Relation')}<input list="relations" maxLength={40} className={cls} value={f.relation} onChange={set('relation')} placeholder={tr('Padosi, rishtedaar…', 'Neighbour, relative…')} />
+        <datalist id="relations">{RELATIONS.map(([h, e]) => <option key={h} value={tr(h, e)} />)}</datalist></label>
+      {err && <p role="alert" className="text-sm text-due sm:col-span-2">{err}</p>}
+      <div className="flex gap-2 sm:col-span-2">
+        <button type="button" onClick={() => done()} className="btn-line">{tr('Radd karo', 'Cancel')}</button>
+        <button className="btn-red flex-1">{tr('Save karo', 'Save')}</button>
+      </div>
+    </form>
+  )
+}
+
+function CustomerDetail({ id, tick, back, onStart, onSaved }: { id: number; tick: number; back: () => void; onStart: () => void; onSaved: () => void }) {
+  const tr = useT()
+  const [editing, setEditing] = useState(false)
   const [c, setC] = useState<(Customer & { transactions: Tx[] }) | null>(null)
   const [remindLink, setRemindLink] = useState('')
   useEffect(() => { api.customer(id).then(setC); api.remind(id).then((r) => setRemindLink(r.link)).catch(() => {}) }, [id, tick])
-  if (!c) return <p className="text-muted">Loading…</p>
+  if (!c) return <p className="text-muted">{tr('Loading…', 'Loading…')}</p>
   const credit = c.transactions.filter((t) => t.type === 'CREDIT').reduce((s, t) => s + t.amount, 0)
   const paid = c.transactions.filter((t) => t.type === 'PAYMENT').reduce((s, t) => s + t.amount, 0)
   return (
     <div className="flex flex-col gap-6">
-      <button onClick={back} className="self-start font-display font-bold text-navy underline">← Saare grahak</button>
+      <button onClick={back} className="self-start font-display font-bold text-navy underline">{tr('← Saare grahak', '← All customers')}</button>
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-4">
           <span className="grid size-16 place-items-center rounded-full bg-navy font-display text-2xl font-black tracking-[-0.04em] text-gold">{initials(c.name)}</span>
-          <div><h2 className="font-display text-[26px] font-bold tracking-[-0.02em] text-navy">{c.name}</h2>{c.phone && <p className="font-mono text-muted">{c.phone}</p>}</div>
+          <div><h2 className="font-display text-[26px] font-bold tracking-[-0.02em] text-navy">{c.name}{c.title && <span className="ml-2 text-lg font-semibold text-muted">{c.title}</span>}</h2>
+            <p className="text-muted">{[c.phone && <span key="p" className="font-mono">{c.phone}</span>, c.relation && <span key="r" className="tag ml-2 bg-mist text-navy">{c.relation}</span>]}</p></div>
+          <button onClick={() => setEditing(!editing)} className="btn-line h-10 px-3 text-sm">✏️ {tr('Badlo', 'Edit')}</button>
         </div>
-        {c.balance > 0 && remindLink && <a href={remindLink} target="_blank" rel="noreferrer" className="flex h-11 items-center rounded-xl bg-got px-5 font-display font-bold text-white no-underline">💬 WhatsApp reminder bhejo</a>}
+        {c.balance > 0 && remindLink && <a href={remindLink} target="_blank" rel="noreferrer" className="flex h-11 items-center rounded-xl bg-got px-5 font-display font-bold text-white no-underline">💬 {tr('WhatsApp reminder bhejo', 'Send WhatsApp reminder')}</a>}
       </div>
+      {editing && <EditCustomer c={c} done={(u) => { setEditing(false); if (u) { setC({ ...c, ...u }); onSaved() } }} />}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-6">
-        <Stat label="Purana baaki" value={rs(c.opening_balance)} />
-        <Stat label="Udhaar diya" value={rs(credit)} kind="due" />
-        <Stat label="Payment mila" value={rs(paid)} kind="got" />
-        <Stat label="Abhi baaki" value={rs(c.balance)} kind="gold" />
+        <Stat label={tr('Purana baaki', 'Opening due')} value={rs(c.opening_balance)} />
+        <Stat label={tr('Udhaar diya', 'Credit given')} value={rs(credit)} kind="due" />
+        <Stat label={tr('Payment mila', 'Payment received')} value={rs(paid)} kind="got" />
+        <Stat label={tr('Abhi baaki', 'Due now')} value={rs(c.balance)} kind="gold" />
       </div>
       <section>
-        <SectionHead title="Khata" />
+        <SectionHead title={tr('Khata', 'Account')} />
         <ul>{c.transactions.map((t) => <TxRow key={t.id} t={t} showName={false} />)}</ul>
-        {!c.transactions.length && <p className="py-6 text-center text-muted">Abhi koi entry nahi</p>}
+        {!c.transactions.length && <EmptyState small art="book" onStart={onStart} title={tr(`${c.name} ka khata khaali hai`, `${c.name}'s account is empty`)} sub={tr('Pehla udhaar ya payment boliye.', 'Speak the first credit or payment.')} />}
       </section>
     </div>
   )
 }
 
-function Transactions({ tick }: { tick: number }) {
+function Transactions({ tick, onStart }: { tick: number; onStart: () => void }) {
+  const tr = useT()
   const [list, setList] = useState<Tx[]>([])
   const [f, setF] = useState<'all' | 'CREDIT' | 'PAYMENT'>('all')
   useEffect(() => { api.transactions().then(setList) }, [tick])
@@ -703,7 +817,7 @@ function Transactions({ tick }: { tick: number }) {
   const rows = list.filter((t) => f === 'all' || t.type === f)
   return (
     <div className="flex flex-col gap-4">
-      <Chips value={f} set={setF} opts={[['all', 'Sab'], ['CREDIT', 'Udhaar'], ['PAYMENT', 'Jama']]} />
+      <Chips value={f} set={setF} opts={[['all', tr('Sab', 'All')], ['CREDIT', tr('Udhaar', 'Credit')], ['PAYMENT', tr('Jama', 'Paid')]]} />
       <ul>
         {rows.map((t, i) => (
           <li key={t.id} className="list-none">
@@ -713,46 +827,49 @@ function Transactions({ tick }: { tick: number }) {
           </li>
         ))}
       </ul>
-      {!rows.length && <p className="py-6 text-center text-muted">Koi entry nahi</p>}
+      {!rows.length && (list.length ? <p className="py-6 text-center text-muted">{tr('Koi entry nahi', 'No entries')}</p>
+        : <EmptyState art="receipt" onStart={onStart} title={tr('Abhi koi hisaab nahi', 'No transactions yet')} sub={tr('Har udhaar aur payment yahan din ke hisaab se dikhega.', 'Every credit and payment will show here, day by day.')} />)}
     </div>
   )
 }
 
 function Settings({ me, logout, lang, setLang, shopOpen, busy, onClose }: { me: Shop | null; logout: () => void; lang: Lang; setLang: (l: Lang) => void; shopOpen: boolean | null; busy: boolean; onClose: () => void }) {
+  const tr = useT()
   return (
     <div className="grid items-start gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)] md:gap-6">
       <div className="flex flex-col gap-4">
         <section className="card flex items-center justify-between gap-3 p-4 md:p-6">
           <div className="min-w-0"><h2 className="truncate font-display text-[19px] font-semibold text-navy">{me?.name ?? '…'}</h2>
             <p className="text-[15px] text-muted">{me?.owner ? `${me.owner} · ` : ''}{me?.phone}</p></div>
-          <button onClick={logout} className="btn-line flex-none">Logout</button>
+          <button onClick={logout} className="btn-line flex-none">{tr('Logout', 'Log out')}</button>
         </section>
         <section className="card flex flex-col gap-4 p-4 md:p-6">
-          <div><h2 className="font-display text-[19px] font-semibold text-navy">Bhasha</h2><p className="text-[15px] text-muted">App aur awaaz, dono isi bhasha mein</p></div>
+          <div><h2 className="font-display text-[19px] font-semibold text-navy">{tr('Bhasha', 'Language')}</h2><p className="text-[15px] text-muted">{tr('App ka har shabd aur awaaz isi bhasha mein', 'Every word in the app, and the voice, in this language')}</p></div>
           <div className="flex flex-wrap gap-2">
             {(Object.keys(LANGS) as Lang[]).map((k) => (
               <button key={k} onClick={() => setLang(k)} aria-pressed={lang === k} className={`chip h-11 px-[18px] text-[15px] ${lang === k ? 'border-navy bg-navy text-white' : 'border-line bg-white text-navy'}`}>{LANGS[k].label}</button>
             ))}
           </div>
-          <p className="text-sm text-muted">Hindi Devanagari mein sunti hai (hi-IN); Hinglish Indian English mein (en-IN). Jawab Hindi mein bolti hai.</p>
         </section>
-        {shopOpen && <button disabled={busy} onClick={onClose} className="btn-line self-start"><Icon n="power" />Dukaan band karo</button>}
+        {shopOpen && <div className="md:hidden"><button disabled={busy} onClick={onClose} className="btn-line"><Icon n="power" />{tr('Dukaan band karo', 'Close shop')}</button></div>}
       </div>
       <VoiceLock lang={lang} />
     </div>
   )
 }
 
-const ENROLL_LINE = 'Main is dukaan ka maalik hoon, aur BolKhata mein sirf meri awaaz se entry hogi'
+const ENROLL_HI = 'Main is dukaan ka maalik hoon, aur BolKhata mein sirf meri awaaz se entry hogi'
 
 function VoiceLock({ lang }: { lang: Lang }) {
+  const tr = useT()
+  const ENROLL_LINE = tr(ENROLL_HI, 'I am the owner of this shop, and BolKhata will take entries only in my voice')
   const [prof, setProf] = useState(VP.loadProfile())
   const [prints, setPrints] = useState<VP.Print[]>([])
   const [rec, setRec] = useState(false)
   const [msg, setMsg] = useState('')
   /** Record one utterance and return its voiceprint. */
   const record = async () => {
-    setRec(true); setMsg('Boliye…')
+    setRec(true); setMsg(tr('Boliye…', 'Speak…'))
     const stop = VP.capture()
     try { await listen(lang, (t) => setMsg(`🗣️ ${t}`), () => {}) } catch { /* mic error */ }
     setRec(false)
@@ -760,73 +877,74 @@ function VoiceLock({ lang }: { lang: Lang }) {
   }
   const addSample = async () => {
     const p = await record()
-    if (!p) return setMsg('Awaaz kam aayi. Thoda lamba aur saaf boliye.')
+    if (!p) return setMsg(tr('Awaaz kam aayi. Thoda lamba aur saaf boliye.', 'Voice too faint. Speak a bit longer and clearer.'))
     const next = [...prints, p]
     setPrints(next)
-    if (next.length >= 3) { const pr = VP.enroll(next); VP.saveProfile(pr); setProf(pr); setPrints([]); setMsg('✅ Voice lock on. Ab sirf aapki awaaz se entry hogi.') }
-    else setMsg(`Sample ${next.length}/3 ho gaya. Ek baar aur.`)
+    if (next.length >= 3) { const pr = VP.enroll(next); VP.saveProfile(pr); setProf(pr); setPrints([]); setMsg(tr('✅ Voice lock on. Ab sirf aapki awaaz se entry hogi.', '✅ Voice lock on. Only your voice can make entries now.')) }
+    else setMsg(tr(`Sample ${next.length}/3 ho gaya. Ek baar aur.`, `Sample ${next.length}/3 done. Once more.`))
   }
   const test = async () => {
     const p = await record()
-    if (!p || !prof) return setMsg('Awaaz kam aayi, dobara boliye.')
+    if (!p || !prof) return setMsg(tr('Awaaz kam aayi, dobara boliye.', 'Voice too faint, please speak again.'))
     const sc = VP.score(p, prof)
-    setMsg(sc <= prof.threshold ? `✅ Maalik ki awaaz (score ${sc.toFixed(2)} ≤ ${prof.threshold.toFixed(2)})` : `⛔ Doosri awaaz (score ${sc.toFixed(2)} > ${prof.threshold.toFixed(2)})`)
+    setMsg(sc <= prof.threshold ? `✅ ${tr('Maalik ki awaaz', "Owner's voice")} (score ${sc.toFixed(2)} ≤ ${prof.threshold.toFixed(2)})` : `⛔ ${tr('Doosri awaaz', 'Different voice')} (score ${sc.toFixed(2)} > ${prof.threshold.toFixed(2)})`)
   }
   return (
     <section className="card flex flex-col gap-4 p-4 md:p-6">
       <div className="flex items-start justify-between gap-4">
-        <div><h2 className="font-display text-[19px] font-semibold text-navy">Owner voice lock</h2>
-          <p className="text-[15px] text-muted">Sirf maalik ki awaaz se entry · {prof ? 'On' : 'Off'}</p></div>
+        <div><h2 className="font-display text-[19px] font-semibold text-navy">{tr('Owner voice lock', 'Owner voice lock')}</h2>
+          <p className="text-[15px] text-muted">{tr('Sirf maalik ki awaaz se entry', 'Entries only in the owner’s voice')} · {prof ? 'On' : 'Off'}</p></div>
         <span className={`relative h-8 w-14 flex-none rounded-full transition-colors ${prof ? 'bg-got' : 'bg-line'}`} aria-hidden>
           <span className={`absolute left-1 top-1 size-6 rounded-full bg-white transition-transform duration-200 ${prof ? 'translate-x-6' : ''}`} />
         </span>
       </div>
-      <p className="text-[15px]">Teen baar yeh line boliye: <i>“{ENROLL_LINE}”</i></p>
-      {!canListen && <p className="text-sm text-due">Is browser mein mic nahi chalta. Chrome use kariye.</p>}
+      <p className="text-[15px]">{tr('Teen baar yeh line boliye:', 'Say this line three times:')} <i>“{ENROLL_LINE}”</i></p>
+      {!canListen && <p className="text-sm text-due">{tr('Is browser mein mic nahi chalta. Chrome use kariye.', 'The mic doesn\'t work in this browser. Use Chrome.')}</p>}
       <div className="flex flex-wrap gap-2">
-        <button disabled={rec || !canListen} onClick={addSample} className="btn-red">{prof ? 'Dobara record karo' : `Sample record karo (${prints.length}/3)`}</button>
-        {prof && <button disabled={rec} onClick={test} className="btn-line">Meri awaaz test karo</button>}
-        {prof && <button disabled={rec} onClick={() => { VP.saveProfile(null); setProf(null); setMsg('Voice lock band.') }} className="btn-line">Lock band karo</button>}
+        <button disabled={rec || !canListen} onClick={addSample} className="btn-red">{prof ? tr('Dobara record karo', 'Record again') : `${tr('Sample record karo', 'Record sample')} (${prints.length}/3)`}</button>
+        {prof && <button disabled={rec} onClick={test} className="btn-line">{tr('Meri awaaz test karo', 'Test my voice')}</button>}
+        {prof && <button disabled={rec} onClick={() => { VP.saveProfile(null); setProf(null); setMsg(tr('Voice lock band.', 'Voice lock off.')) }} className="btn-line">{tr('Lock band karo', 'Turn lock off')}</button>}
       </div>
       {msg && <p className="rounded-[10px] bg-mist px-3 py-2 text-sm text-navy">{msg}</p>}
-      <p className="text-xs text-muted">Sirf is phone/browser par save hota hai. Yeh halka check hai: shor mein kabhi galat mana kar sakta hai, aur recording se dhokha ho sakta hai. Screen ke buttons aur typing lock se bahar hain (phone maalik ke paas hai).</p>
+      <p className="text-xs text-muted">{tr('Sirf is phone/browser par save hota hai. Yeh halka check hai: shor mein kabhi galat mana kar sakta hai, aur recording se dhokha ho sakta hai. Screen ke buttons aur typing lock se bahar hain (phone maalik ke paas hai).', 'Saved only on this phone/browser. It is a light check: in noise it may wrongly refuse, and a recording can fool it. On-screen buttons and typing are not locked (the phone stays with the owner).')}</p>
     </section>
   )
 }
 
-function Notes({ tick, onChange }: { tick: number; onChange: () => void }) {
+function Notes({ tick, onChange, onStart }: { tick: number; onChange: () => void; onStart: () => void }) {
+  const tr = useT()
   const [d, setD] = useState<{ notes: Note[]; missed_report: string; forgot: string[] } | null>(null)
   const load = useCallback(() => { api.notes().then(setD) }, [])
   useEffect(load, [load, tick])
-  if (!d) return <p className="text-muted">Loading…</p>
+  if (!d) return <p className="text-muted">{tr('Loading…', 'Loading…')}</p>
   const open = d.notes.filter((n) => !n.done)
-  const day = (iso: string | null) => (iso ? new Date(iso + 'T00:00').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' }) : 'Kabhi bhi')
+  const day = (iso: string | null) => (iso ? new Date(iso + 'T00:00').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' }) : tr('Kabhi bhi', 'Anytime'))
   return (
     <div className="flex flex-col gap-6">
       <div className="grid gap-4 md:grid-cols-2 md:gap-6">
         <section className="rounded-xl bg-navy p-4 text-white md:p-6">
-          <div className="eyebrow mb-3 !text-mist">Kya bhool raha hoon?</div>
-          {d.forgot.length ? <ol className="list-decimal space-y-1.5 pl-5 text-[17px]">{d.forgot.map((x, i) => <li key={i}>{x}</li>)}</ol> : <p className="text-mist">Sab theek hai, kuch pending nahi.</p>}
+          <div className="eyebrow mb-3 !text-mist">{tr('Kya bhool raha hoon?', 'What am I forgetting?')}</div>
+          {d.forgot.length ? <ol className="list-decimal space-y-1.5 pl-5 text-[17px]">{d.forgot.map((x, i) => <li key={i}>{x}</li>)}</ol> : <p className="text-mist">{tr('Sab theek hai, kuch pending nahi.', 'All good, nothing pending.')}</p>}
         </section>
         <section className="card p-4 md:p-6">
-          <div className="eyebrow mb-3">Maal khatam · kya maanga gaya</div>
+          <div className="eyebrow mb-3">{tr('Maal khatam · kya maanga gaya', 'Out of stock · what was asked for')}</div>
           <p className="text-[17px]">{d.missed_report}</p>
         </section>
       </div>
       <section>
-        <SectionHead title={`Reminders (${open.length})`} />
+        <SectionHead title={`${tr('Reminders', 'Reminders')} (${open.length})`} />
         <ul>
           {open.map((n) => (
             <li key={n.id} className="flex min-h-16 items-center justify-between gap-3 border-b border-line py-2">
               <div className="min-w-0">
-                <div className="font-semibold">{n.kind === 'missed' ? `${n.customer_name ?? 'Grahak'} ne ${n.item ?? 'maal'} maanga` : n.text}</div>
-                <div className="text-sm text-muted"><span className={`tag mr-2 text-[10px] ${n.kind === 'missed' ? 'bg-gold/30 text-navy' : 'bg-mist text-navy'}`}>{n.kind === 'missed' ? 'MAAL' : 'YAAD'}</span>{day(n.due)}{n.customer_name && n.kind === 'todo' ? ` · ${n.customer_name}` : ''}</div>
+                <div className="font-semibold">{n.kind === 'missed' ? tr(`${n.customer_name ?? 'Grahak'} ne ${n.item ?? 'maal'} maanga`, `${n.customer_name ?? 'A customer'} asked for ${n.item ?? 'an item'}`) : n.text}</div>
+                <div className="text-sm text-muted"><span className={`tag mr-2 text-[10px] ${n.kind === 'missed' ? 'bg-gold/30 text-navy' : 'bg-mist text-navy'}`}>{n.kind === 'missed' ? tr('MAAL', 'STOCK') : tr('YAAD', 'REMINDER')}</span>{day(n.due)}{n.customer_name && n.kind === 'todo' ? ` · ${n.customer_name}` : ''}</div>
               </div>
-              <button onClick={() => api.noteDone(n.id).then(() => { load(); onChange() })} className="btn-line h-10 flex-none px-3 text-sm">✓ Ho gaya</button>
+              <button onClick={() => api.noteDone(n.id).then(() => { load(); onChange() })} className="btn-line h-10 flex-none px-3 text-sm">{tr('✓ Ho gaya', '✓ Done')}</button>
             </li>
           ))}
         </ul>
-        {!open.length && <p className="py-6 text-center text-muted">Koi reminder nahi. Boliye: “Kal Mohan ko paise dene hain”</p>}
+        {!open.length && <EmptyState small art="bell" onStart={onStart} title={tr('Koi reminder nahi', 'No reminders')} sub={tr('Boliye: “Kal Mohan ko paise dene hain”', 'Say: “Kal Mohan ko paise dene hain” (Hinglish works best for reminders)')} />}
       </section>
     </div>
   )

@@ -1,4 +1,4 @@
-import base64, hashlib, hmac, os, secrets, sqlite3, time, uuid
+import base64, contextvars, hashlib, hmac, os, secrets, sqlite3, time, uuid
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from fastapi import Depends, FastAPI, Header, HTTPException
@@ -9,6 +9,18 @@ import parser as P
 DB = os.getenv("DATABASE_PATH", "/tmp/bolkhata.db" if os.getenv("VERCEL") else "bolkhata.db")
 DUP_WINDOW_MIN = int(os.getenv("DUPLICATE_WINDOW_MINUTES", "5"))
 app = FastAPI(title="BolKhata API")
+LANG = contextvars.ContextVar("lang", default="hinglish")
+
+
+@app.middleware("http")
+async def _lang(request, call_next):
+    LANG.set("en" if request.headers.get("x-lang") == "en" else "hinglish")
+    return await call_next(request)
+
+
+def T(hinglish, english):
+    """Pick the reply in the app language chosen in Profile."""
+    return english if LANG.get() == "en" else hinglish
 
 
 PG_URL = os.getenv("DATABASE_URL") or os.getenv("POSTGRES_URL")  # set on Vercel (Neon); Docker uses SQLite
@@ -77,11 +89,14 @@ def init():
         CREATE TABLE IF NOT EXISTS shop_aliases(shop_id INTEGER NOT NULL, heard TEXT NOT NULL, customer_id INTEGER NOT NULL REFERENCES customers(id),
           PRIMARY KEY(shop_id, heard));
         """)
-        for t in ("customers", "shop_days", "notes"):  # older DBs: add owner column; rows from before login stay hidden (shop_id NULL)
+        # columns added after launch; rows from before login stay hidden (shop_id NULL)
+        added = [(t, "shop_id", "INTEGER REFERENCES shops(id)") for t in ("customers", "shop_days", "notes")]
+        added += [("customers", "title", "TEXT"), ("customers", "relation", "TEXT")]
+        for t, col, typ in added:
             if PG_URL:
-                c.execute(f"ALTER TABLE {t} ADD COLUMN IF NOT EXISTS shop_id INTEGER REFERENCES shops(id)")
-            elif "shop_id" not in [r[1] for r in c.execute(f"PRAGMA table_info({t})")]:
-                c.execute(f"ALTER TABLE {t} ADD COLUMN shop_id INTEGER REFERENCES shops(id)")
+                c.execute(f"ALTER TABLE {t} ADD COLUMN IF NOT EXISTS {col} {typ}")
+            elif col not in [r[1] for r in c.execute(f"PRAGMA table_info({t})")]:
+                c.execute(f"ALTER TABLE {t} ADD COLUMN {col} {typ}")
         if not c.execute("SELECT 1 FROM app_secret").fetchone():
             c.execute("INSERT INTO app_secret(id, value) VALUES(1, ?)", (secrets.token_hex(32),))
         global SECRET
@@ -151,14 +166,14 @@ def auth(authorization: str | None = Header(None)) -> int:
     except Exception:
         ok = False
     if not ok:
-        raise HTTPException(401, "Login karein")
+        raise HTTPException(401, T("Login karein", "Please log in"))
     return int(sid)
 
 
 def _phone(p):
     d = "".join(ch for ch in p if ch.isdigit())[-10:]
     if len(d) != 10:
-        raise HTTPException(422, "10 digit mobile number daaliye")
+        raise HTTPException(422, T("10 digit mobile number daaliye", "Enter a 10-digit mobile number"))
     return d
 
 
@@ -184,7 +199,7 @@ def signup(body: SignupIn):
     phone = _phone(body.phone)
     with db() as c:
         if c.execute("SELECT 1 FROM shops WHERE phone=?", (phone,)).fetchone():
-            raise HTTPException(409, "Is number se khata pehle se hai. Login karein.")
+            raise HTTPException(409, T("Is number se khata pehle se hai. Login karein.", "An account with this number already exists. Please log in."))
         sid = c.execute("INSERT INTO shops(name,owner,phone,pin_hash,created_at) VALUES(?,?,?,?,?) RETURNING id",
                         (body.shop_name.strip(), (body.owner or "").strip() or None, phone, _hash_pin(body.pin), now())).fetchone()[0]
         if body.demo:
@@ -199,15 +214,15 @@ def login(body: LoginIn):
     with db() as c:
         r = c.execute("SELECT * FROM shops WHERE phone=?", (phone,)).fetchone()
         if not r:
-            raise HTTPException(401, "Is number se koi khata nahi. Naya khata banaiye.")
+            raise HTTPException(401, T("Is number se koi khata nahi. Naya khata banaiye.", "No account with this number. Create a new one."))
         if r["locked_until"] > time.time():
-            raise HTTPException(429, f"Bahut galat PIN. {int((r['locked_until'] - time.time()) // 60) + 1} minute baad try karein.")
+            raise HTTPException(429, (lambda m: T(f"Bahut galat PIN. {m} minute baad try karein.", f"Too many wrong PINs. Try again in {m} minutes."))(int((r['locked_until'] - time.time()) // 60) + 1))
         good = _check_pin(body.pin, r["pin_hash"])
         fails = 0 if good else r["failed"] + 1
         c.execute("UPDATE shops SET failed=?, locked_until=? WHERE id=?",
                   (0 if fails >= MAX_FAILS else fails, time.time() + LOCK_SEC if fails >= MAX_FAILS else 0, r["id"]))
     if not good:  # raised after the with-block so the fail count is committed, not rolled back
-        raise HTTPException(401, "PIN galat hai.")
+        raise HTTPException(401, T("PIN galat hai.", "Wrong PIN."))
     return {"token": _token(r["id"]), "shop": _shop_out(r)}
 
 
@@ -216,7 +231,7 @@ def me(sid: int = Depends(auth)):
     with db() as c:
         r = c.execute("SELECT * FROM shops WHERE id=?", (sid,)).fetchone()
         if not r:
-            raise HTTPException(401, "Login karein")
+            raise HTTPException(401, T("Login karein", "Please log in"))
         return _shop_out(r)
 
 
@@ -262,12 +277,30 @@ def create_customer(body: CustomerIn, sid: int = Depends(auth)):
         return customers(c, sid, cid)[0]
 
 
+class CustomerEdit(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    title: str | None = Field(None, max_length=30)  # how the shop addresses them: ji, bhaiya, aunty
+    phone: str | None = Field(None, max_length=20)
+    relation: str | None = Field(None, max_length=40)  # padosi, rishtedaar, regular...
+
+
+@app.post("/api/customers/{cid}")
+def edit_customer(cid: int, body: CustomerEdit, sid: int = Depends(auth)):
+    clean = lambda v: (v or "").strip() or None
+    with db() as c:
+        if not customers(c, sid, cid):
+            raise HTTPException(404, T("Grahak nahi mila", "Customer not found"))
+        c.execute("UPDATE customers SET name=?, title=?, phone=?, relation=? WHERE id=? AND shop_id=?",
+                  (body.name.strip().title(), clean(body.title), clean(body.phone), clean(body.relation), cid, sid))
+        return customers(c, sid, cid)[0]
+
+
 @app.get("/api/customers/{cid}")
 def get_customer(cid: int, sid: int = Depends(auth)):
     with db() as c:
         cs = customers(c, sid, cid)
         if not cs:
-            raise HTTPException(404, "Customer not found")
+            raise HTTPException(404, T("Grahak nahi mila", "Customer not found"))
         return cs[0] | {"transactions": tx_rows(c, sid, "AND t.customer_id=?", (cid,), 500)}
 
 
@@ -293,14 +326,16 @@ def _wa(cust, text):
 
 
 def _remind_text(cust):
-    return (f"Namaste {cust['name']} ji 🙏\nAapka hamari dukaan par ₹{_fmt(cust['balance'])} ka udhaar baaki hai. "
-            f"Jab suvidha ho, chuka dijiye. Dhanyavaad!\n— BolKhata se bheja gaya")
+    return T(f"Namaste {cust['name']} ji 🙏\nAapka hamari dukaan par ₹{_fmt(cust['balance'])} ka udhaar baaki hai. "
+             f"Jab suvidha ho, chuka dijiye. Dhanyavaad!\n— BolKhata se bheja gaya",
+             f"Hello {cust['name']} 🙏\nYou have ₹{_fmt(cust['balance'])} due at our shop. "
+             f"Please pay when convenient. Thank you!\n— Sent via BolKhata")
 
 
 def _receipt_text(cust, typ, amount, note):
-    what = "udhaar likha gaya" if typ == "CREDIT" else "payment mila"
-    return (f"Namaste {cust['name']} ji 🙏\n₹{_fmt(amount)} {what}{f' ({note})' if note else ''}.\n"
-            f"Ab kul baaki: ₹{_fmt(cust['balance'])}.\n— BolKhata")
+    what = T("udhaar likha gaya", "added on credit") if typ == "CREDIT" else T("payment mila", "payment received")
+    return (f"{T('Namaste', 'Hello')} {cust['name']}{T(' ji', '')} 🙏\n₹{_fmt(amount)} {what}{f' ({note})' if note else ''}.\n"
+            f"{T('Ab kul baaki', 'Total due now')}: ₹{_fmt(cust['balance'])}.\n— BolKhata")
 
 
 def _match(c, sid, name, cs):
@@ -319,7 +354,7 @@ def _risk(c, cust, new_balance):
         return None
     since = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat(timespec="seconds")
     paid = c.execute("SELECT 1 FROM transactions WHERE customer_id=? AND type='PAYMENT' AND created_at>=?", (cust["id"], since)).fetchone()
-    return None if paid else f"{cust['name']} ne 30 din se koi payment nahi diya, aur baaki {_fmt(new_balance)} ho jayega."
+    return None if paid else T(f"{cust['name']} ne 30 din se koi payment nahi diya, aur baaki {_fmt(new_balance)} ho jayega.", f"{cust['name']} hasn't paid in 30 days, and the due will become {_fmt(new_balance)}.")
 
 
 def _today(c, sid, cs):
@@ -328,9 +363,9 @@ def _today(c, sid, cs):
     s = lambda typ: c.execute(f"SELECT COALESCE(SUM(amount),0), COUNT(*) FROM transactions WHERE type=? AND created_at>=? AND {MINE}", (typ, start, sid)).fetchone()
     (cr, ncr), (pa, npa) = s("CREDIT"), s("PAYMENT")
     top = max(cs, key=lambda x: x["balance"], default=None)
-    say = f"Aaj {ncr} entry mein {_fmt(cr)} rupaye udhaar gaya, aur {npa} payment mein {_fmt(pa)} rupaye aaye."
+    say = T(f"Aaj {ncr} entry mein {_fmt(cr)} rupaye udhaar gaya, aur {npa} payment mein {_fmt(pa)} rupaye aaye.", f"Today {_fmt(cr)} rupees went on credit in {ncr} entries, and {_fmt(pa)} rupees came in from {npa} payments.")
     if top and top["balance"] > 0:
-        say += f" Sabse zyada baaki {top['name']} par hai, {_fmt(top['balance'])} rupaye."
+        say += T(f" Sabse zyada baaki {top['name']} par hai, {_fmt(top['balance'])} rupaye.", f" {top['name']} owes the most, {_fmt(top['balance'])} rupees.")
     return say
 
 
@@ -349,10 +384,10 @@ def preview(body: PreviewIn, sid: int = Depends(auth)):
         elif desc:  # "jiska 500 baaki hai" / "kal jo aaye the": find who from the ledger
             found = _described(c, sid, desc, cs)
             if not found:
-                return d | {"status": "unknown_customer", "say": "Aisa koi grahak nahi mila. Naam bataiye."}
+                return d | {"status": "unknown_customer", "say": T("Aisa koi grahak nahi mila. Naam bataiye.", "No such customer found. Tell me the name.")}
             if len(found) > 1:
                 names = ", ".join(m["name"] for m in found[:4])
-                return d | {"status": "ambiguous", "matches": found[:4], "say": f"Kaun se? {names}. Naam boliye ya chuniye."}
+                return d | {"status": "ambiguous", "matches": found[:4], "say": T(f"Kaun se? {names}. Naam boliye ya chuniye.", f"Which one? {names}. Say the name or pick one.")}
             body.customer_id = found[0]["id"]
         if not body.customer_id and (multi := _multi(c, sid, text, cs, d)):
             return multi
@@ -371,7 +406,7 @@ def preview(body: PreviewIn, sid: int = Depends(auth)):
             return d | {"status": "answer", "say": _missed_report(c, sid)}
         if d["intent"] == "FORGOT":
             items = _forgot(c, sid, cs)
-            say = f"Haan! {_join(items)}." if items else "Nahi, abhi kuch pending nahi hai."
+            say = T(f"Haan! {_join(items)}.", f"Yes! {_join(items)}.") if items else T("Nahi, abhi kuch pending nahi hai.", "No, nothing is pending right now.")
             return d | {"status": "answer", "items": None, "todo": items, "say": say}
         if d["intent"] in ("OPEN_SHOP", "CLOSE_SHOP"):
             return d | {"status": "shop", "action": "open" if d["intent"] == "OPEN_SHOP" else "close", "say": ""}
@@ -379,61 +414,62 @@ def preview(body: PreviewIn, sid: int = Depends(auth)):
             return d | {"status": "answer", "say": _today(c, sid, cs)}
         if d["intent"] in ("REMIND", "QUERY_ITEMS"):
             if not matches:
-                return d | {"status": "unknown_customer", "say": f"{d['name'] or 'Is'} naam ka koi grahak nahi mila."}
+                return d | {"status": "unknown_customer", "say": T(f"{d['name'] or 'Is'} naam ka koi grahak nahi mila.", f"No customer named {d['name'] or 'that'} found.")}
             m = matches[0]
             if d["intent"] == "REMIND":
                 if m["balance"] <= 0:
-                    return d | {"status": "answer", "customer": m, "say": f"{m['name']} ka koi udhaar baaki nahi hai."}
+                    return d | {"status": "answer", "customer": m, "say": T(f"{m['name']} ka koi udhaar baaki nahi hai.", f"{m['name']} has nothing due.")}
                 return d | {"status": "remind", "customer": m, "link": _wa(m, _remind_text(m)),
-                            "say": f"{m['name']} ka {_fmt(m['balance'])} baaki hai. WhatsApp message taiyaar hai, bhejiye button dabaiye."}
+                            "say": T(f"{m['name']} ka {_fmt(m['balance'])} baaki hai. WhatsApp message taiyaar hai, bhejiye button dabaiye.", f"{m['name']} owes {_fmt(m['balance'])}. The WhatsApp message is ready, tap the send button.")}
             since = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat(timespec="seconds")
             got = [r["description"] for r in tx_rows(c, sid, "AND t.customer_id=? AND t.type='CREDIT' AND t.created_at>=?", (m["id"], since), 10) if r["description"]]
             return d | {"status": "answer", "customer": m,
-                        "say": f"Is mahine {m['name']} ne liya: {', '.join(got[:5])}." if got else f"Is mahine {m['name']} ki koi udhaar entry nahi hai."}
+                        "say": T(f"Is mahine {m['name']} ne liya: {', '.join(got[:5])}.", f"This month {m['name']} took: {', '.join(got[:5])}.") if got else T(f"Is mahine {m['name']} ki koi udhaar entry nahi hai.", f"{m['name']} has no credit entries this month.")}
         if d["intent"] == "QUERY_TOTAL":
             tot = sum(max(x["balance"], 0) for x in cs)
-            return d | {"status": "answer", "say": f"Kul baaki udhaar {_fmt(tot)} rupaye hai, {sum(x['balance'] > 0 for x in cs)} grahakon par."}
+            return d | {"status": "answer", "say": T(f"Kul baaki udhaar {_fmt(tot)} rupaye hai, {sum(x['balance'] > 0 for x in cs)} grahakon par.", f"Total due is {_fmt(tot)} rupees, across {sum(x['balance'] > 0 for x in cs)} customers.")}
         if d["intent"] == "QUERY_CUSTOMER":
             if not matches:
-                return d | {"status": "unknown_customer", "say": f"{d['name']} naam ka koi grahak nahi mila."}
+                return d | {"status": "unknown_customer", "say": T(f"{d['name']} naam ka koi grahak nahi mila.", f"No customer named {d['name']} found.")}
             m = matches[0]
-            return d | {"status": "answer", "customer": m, "say": f"{m['name']} ka baaki udhaar {_fmt(m['balance'])} rupaye hai."}
+            return d | {"status": "answer", "customer": m, "say": T(f"{m['name']} ka baaki udhaar {_fmt(m['balance'])} rupaye hai.", f"{m['name']} owes {_fmt(m['balance'])} rupees.")}
         who = matches[0]["name"] if matches else (d["name"] or "").title()
         if d["intent"] == "UNKNOWN":
             if d["amount"] is not None or matches:  # we got part of it: ask only for what is missing
-                what = f"{who} ke {_fmt(d['amount'])} rupaye" if d["name"] and d["amount"] is not None else (who if d["name"] else f"{_fmt(d['amount'])} rupaye")
-                return d | {"status": "missing_intent", "say": f"{what}: udhaar likhna hai ya payment mila hai?"}
+                what = T(f"{who} ke {_fmt(d['amount'])} rupaye", f"{who}, {_fmt(d['amount'])} rupees") if d["name"] and d["amount"] is not None else (who if d["name"] else T(f"{_fmt(d['amount'])} rupaye", f"{_fmt(d['amount'])} rupees"))
+                return d | {"status": "missing_intent", "say": T(f"{what}: udhaar likhna hai ya payment mila hai?", f"{what}: is this credit given or a payment received?")}
             if len(d["normalized"].split()) >= 4:  # a real request, just not something BolKhata does
-                return d | {"status": "unclear", "say": "Yeh main nahi kar sakti. Main udhaar, payment, hisaab aur yaad dilane mein madad karti hoon. Kya entry karni hai?"}
-            return d | {"status": "unclear", "say": "Hmm, samjhi nahi. Udhaar likhna hai, payment lena hai, ya hisaab dekhna hai?"}
+                return d | {"status": "unclear", "say": T("Yeh main nahi kar sakti. Main udhaar, payment, hisaab aur yaad dilane mein madad karti hoon. Kya entry karni hai?", "I can't do that. I help with credit, payments, accounts and reminders. What entry do you want to make?")}
+            return d | {"status": "unclear", "say": T("Hmm, samjhi nahi. Udhaar likhna hai, payment lena hai, ya hisaab dekhna hai?", "Sorry, I didn't get that. Add credit, take a payment, or check accounts?")}
         if not d["name"] and not body.customer_id:
-            ask = "Kiske account mein?" if d["intent"] == "CREDIT" else "Kisne diye?"
+            ask = T("Kiske account mein?", "Which customer's account?") if d["intent"] == "CREDIT" else T("Kisne diye?", "Who paid?")
             if d["pronoun"]:
-                ask = "Kiske account mein? Naam bataiye." if d["intent"] == "CREDIT" else "Kisne diye? Naam bataiye."
+                ask += T(" Naam bataiye.", " Tell me the name.")
             return d | {"status": "missing_customer", "say": ask}
         if d["amount"] is None:
-            ask = f"{who} ko kitne ka udhaar?" if d["intent"] == "CREDIT" else f"{who} ne kitne diye?"
+            ask = T(f"{who} ko kitne ka udhaar?", f"How much credit for {who}?") if d["intent"] == "CREDIT" else T(f"{who} ne kitne diye?", f"How much did {who} pay?")
             return d | {"status": "missing_amount", "matches": matches, "say": ask}
         if not (0 < d["amount"] <= 1_000_000):
-            return d | {"status": "invalid_amount", "say": "Yeh rakam sahi nahi lagti. Dobara boliye."}
+            return d | {"status": "invalid_amount", "say": T("Yeh rakam sahi nahi lagti. Dobara boliye.", "That amount doesn't look right. Please say it again.")}
         if not matches:
-            return d | {"status": "new_customer", "say": f"{d['name'].title()} naya grahak hai. Naya khata banakar entry karoon?"}
+            return d | {"status": "new_customer", "say": T(f"{d['name'].title()} naya grahak hai. Naya khata banakar entry karoon?", f"{d['name'].title()} is a new customer. Create an account and add the entry?")}
         exact = [m for m in matches if m.get("score", 1) >= 0.95]
         if len(matches) > 1 and len(exact) != 1:
             names = ", ".join(m["name"] for m in matches[:4])
-            return d | {"status": "ambiguous", "matches": matches[:4], "say": f"Kaunse grahak? {names}. Naam boliye ya chuniye."}
+            return d | {"status": "ambiguous", "matches": matches[:4], "say": T(f"Kaunse grahak? {names}. Naam boliye ya chuniye.", f"Which customer? {names}. Say the name or pick one.")}
         m = exact[0] if exact else matches[0]
         delta = d["amount"] if d["intent"] == "CREDIT" else -d["amount"]
         since = (datetime.now(timezone.utc) - timedelta(minutes=DUP_WINDOW_MIN)).isoformat(timespec="seconds")
         dup = c.execute("SELECT id FROM transactions WHERE customer_id=? AND type=? AND amount=? AND created_at>=?",
                         (m["id"], d["intent"], d["amount"], since)).fetchone()
-        verb = "ke khate mein {a} rupaye jod doon?" if d["intent"] == "CREDIT" else "se {a} rupaye jama kar loon?"
-        say = f"{m['name']} " + verb.format(a=_fmt(d["amount"]))
+        a = _fmt(d["amount"])
+        say = (T(f"{m['name']} ke khate mein {a} rupaye jod doon?", f"Add {a} rupees credit to {m['name']}'s account?") if d["intent"] == "CREDIT"
+               else T(f"{m['name']} se {a} rupaye jama kar loon?", f"Record {a} rupees received from {m['name']}?"))
         if dup:
-            say = f"Dhyaan dein, yahi entry abhi kuch der pehle bhi hui thi. {say}"
+            say = T(f"Dhyaan dein, yahi entry abhi kuch der pehle bhi hui thi. {say}", f"Careful, the same entry was made a few minutes ago. {say}")
         risk = _risk(c, m, m["balance"] + delta) if d["intent"] == "CREDIT" else None
         if risk:
-            say = f"Savdhaan: {risk} {say}"
+            say = T(f"Savdhaan: {risk} {say}", f"Warning: {risk} {say}")
         return d | {"status": "confirm", "customer": m, "new_balance": m["balance"] + delta, "duplicate": bool(dup), "risk": risk, "say": say}
 
 
@@ -452,9 +488,10 @@ def _multi(c, sid, text, cs, whole):
         m = m[0]
         delta = d["amount"] if intent == "CREDIT" else -d["amount"]
         entries.append({"customer": m, "intent": intent, "amount": d["amount"], "items": d["items"], "new_balance": m["balance"] + delta})
-    lines = [f"{e['customer']['name']} {'ko' if e['intent'] == 'CREDIT' else 'se'} {_fmt(e['amount'])} {'udhaar' if e['intent'] == 'CREDIT' else 'jama'}" for e in entries]
+    lines = [T(f"{e['customer']['name']} {'ko' if e['intent'] == 'CREDIT' else 'se'} {_fmt(e['amount'])} {'udhaar' if e['intent'] == 'CREDIT' else 'jama'}",
+               f"{e['customer']['name']} {_fmt(e['amount'])} {'credit' if e['intent'] == 'CREDIT' else 'paid'}") for e in entries]
     return {"status": "multi", "intent": "MULTI", "name": None, "amount": None, "heard": text, "entries": entries,
-            "say": f"{len(entries)} entry: " + ", ".join(lines) + ". Sab save karoon?"}
+            "say": f"{len(entries)} {T('entry', 'entries')}: " + ", ".join(lines) + T(". Sab save karoon?", ". Save all?")}
 
 
 class TxIn(BaseModel):
@@ -474,7 +511,7 @@ def save(body: TxIn, sid: int = Depends(auth)):
             raise HTTPException(409, "request_id already used")
         if prior:  # same submit twice (double tap / retry): return the original, don't double-count
             cust = customers(c, sid, prior[0])[0]
-            return {"customer": cust, "duplicate_submit": True, "say": f"Yeh entry pehle hi ho chuki hai. {cust['name']} ka total udhaar {_fmt(cust['balance'])} rupaye hai."}
+            return {"customer": cust, "duplicate_submit": True, "say": T(f"Yeh entry pehle hi ho chuki hai. {cust['name']} ka total udhaar {_fmt(cust['balance'])} rupaye hai.", f"This entry is already saved. {cust['name']} owes {_fmt(cust['balance'])} rupees in total.")}
         cid = body.customer_id
         if cid is None:
             if not (body.new_customer_name or "").strip():
@@ -482,12 +519,12 @@ def save(body: TxIn, sid: int = Depends(auth)):
             cid = c.execute("INSERT INTO customers(name,opening_balance,created_at,shop_id) VALUES(?,0,?,?) RETURNING id",
                             (body.new_customer_name.strip().title(), now(), sid)).fetchone()[0]
         elif not customers(c, sid, cid):
-            raise HTTPException(404, "Customer not found")
+            raise HTTPException(404, T("Grahak nahi mila", "Customer not found"))
         c.execute("INSERT INTO transactions(customer_id,type,amount,description,created_at,request_id) VALUES(?,?,?,?,?,?)",
                   (cid, body.type, body.amount, body.description, now(), body.request_id))
         cust = customers(c, sid, cid)[0]
         return {"customer": cust, "receipt_link": _wa(cust, _receipt_text(cust, body.type, body.amount, body.description)),
-                "say": f"Ho gaya! {cust['name']} ka total udhaar ab {_fmt(cust['balance'])} rupaye hai."}
+                "say": T(f"Ho gaya! {cust['name']} ka total udhaar ab {_fmt(cust['balance'])} rupaye hai.", f"Done! {cust['name']} now owes {_fmt(cust['balance'])} rupees in total.")}
 
 
 @app.get("/api/transactions")
@@ -516,7 +553,7 @@ def learn_alias(body: AliasIn, sid: int = Depends(auth)):
     key = P.loose(body.heard)
     with db() as c:
         if not customers(c, sid, body.customer_id):
-            raise HTTPException(404, "Customer not found")
+            raise HTTPException(404, T("Grahak nahi mila", "Customer not found"))
         c.execute("DELETE FROM shop_aliases WHERE shop_id=? AND heard=?", (sid, key))
         c.execute("INSERT INTO shop_aliases(shop_id, heard, customer_id) VALUES(?,?,?)", (sid, key, body.customer_id))
     return {"heard": key, "customer_id": body.customer_id}
@@ -527,7 +564,7 @@ def remind(cid: int, sid: int = Depends(auth)):
     with db() as c:
         cust = customers(c, sid, cid)
         if not cust:
-            raise HTTPException(404, "Customer not found")
+            raise HTTPException(404, T("Grahak nahi mila", "Customer not found"))
         return {"link": _wa(cust[0], _remind_text(cust[0]))}
 
 
@@ -554,16 +591,16 @@ def shop_open(sid: int = Depends(auth)):
         cs = customers(c, sid)
         out = _outstanding(cs)
         if last and not last["closed_at"]:
-            return {"open": True, "say": f"Dukaan pehle se khuli hai. Kul baaki udhaar {_fmt(out)} rupaye hai."}
+            return {"open": True, "say": T(f"Dukaan pehle se khuli hai. Kul baaki udhaar {_fmt(out)} rupaye hai.", f"The shop is already open. Total due is {_fmt(out)} rupees.")}
         c.execute("INSERT INTO shop_days(opened_at, open_outstanding, shop_id) VALUES(?,?,?)", (now(), out, sid))
-        say = f"Dukaan khul gayi. Kul baaki udhaar {_fmt(out)} rupaye hai, {sum(x['balance'] > 0 for x in cs)} grahakon par."
+        say = T(f"Dukaan khul gayi. Kul baaki udhaar {_fmt(out)} rupaye hai, {sum(x['balance'] > 0 for x in cs)} grahakon par.", f"Shop is open. Total due is {_fmt(out)} rupees, across {sum(x['balance'] > 0 for x in cs)} customers.")
         if last and last["close_outstanding"] is not None and last["close_outstanding"] != out:
-            say += f" Kal band karte waqt {_fmt(last['close_outstanding'])} tha."
+            say += T(f" Kal band karte waqt {_fmt(last['close_outstanding'])} tha.", f" At last close it was {_fmt(last['close_outstanding'])}.")
         if (top := _top_dues(cs)):
-            say += f" Aaj inse vasooli kar sakte hain: {top}."
+            say += T(f" Aaj inse vasooli kar sakte hain: {top}.", f" You can collect from these today: {top}.")
         due = c.execute("SELECT COUNT(*) FROM notes WHERE shop_id=? AND done=0 AND (due IS NULL OR due<=?)", (sid, _today_ist().isoformat())).fetchone()[0]
         if due:
-            say += f" Aaj ke {due} kaam bhi yaad dilane hain; poochiye 'aaj kya yaad dilana hai'."
+            say += T(f" Aaj ke {due} kaam bhi yaad dilane hain; poochiye 'aaj kya yaad dilana hai'.", f" You also have {due} reminders today; ask 'what am I forgetting'.")
         return {"open": True, "outstanding": out, "top": top, "say": say}
 
 
@@ -574,17 +611,20 @@ def shop_close(sid: int = Depends(auth)):
         cs = customers(c, sid)
         out = _outstanding(cs)
         if not day:
-            return {"open": False, "say": f"Dukaan aaj khuli hi nahi thi. Kul baaki udhaar {_fmt(out)} rupaye hai."}
+            return {"open": False, "say": T(f"Dukaan aaj khuli hi nahi thi. Kul baaki udhaar {_fmt(out)} rupaye hai.", f"The shop wasn't open today. Total due is {_fmt(out)} rupees.")}
         s = lambda typ: c.execute(f"SELECT COALESCE(SUM(amount),0), COUNT(*) FROM transactions WHERE type=? AND created_at>=? AND {MINE}",
                                   (typ, day["opened_at"], sid)).fetchone()
         (cr, ncr), (pa, npa) = s("CREDIT"), s("PAYMENT")
         c.execute("UPDATE shop_days SET closed_at=?, close_outstanding=? WHERE id=?", (now(), out, day["id"]))
         diff = out - day["open_outstanding"]
-        trend = f"{_fmt(abs(diff))} rupaye badh gaya" if diff > 0 else f"{_fmt(abs(diff))} rupaye kam hua" if diff < 0 else "utna hi raha"
-        say = (f"Dukaan band. Aaj {ncr} udhaar entry, {_fmt(cr)} rupaye; {npa} payment, {_fmt(pa)} rupaye aaye. "
-               f"Subah baaki {_fmt(day['open_outstanding'])} tha, ab {_fmt(out)} hai, yaani {trend}.")
+        trend = (T(f"{_fmt(abs(diff))} rupaye badh gaya", f"up by {_fmt(abs(diff))} rupees") if diff > 0
+                 else T(f"{_fmt(abs(diff))} rupaye kam hua", f"down by {_fmt(abs(diff))} rupees") if diff < 0 else T("utna hi raha", "unchanged"))
+        say = T(f"Dukaan band. Aaj {ncr} udhaar entry, {_fmt(cr)} rupaye; {npa} payment, {_fmt(pa)} rupaye aaye. "
+                f"Subah baaki {_fmt(day['open_outstanding'])} tha, ab {_fmt(out)} hai, yaani {trend}.",
+                f"Shop closed. Today {ncr} credit entries, {_fmt(cr)} rupees; {npa} payments, {_fmt(pa)} rupees received. "
+                f"Due was {_fmt(day['open_outstanding'])} this morning, now {_fmt(out)}, {trend}.")
         if (top := _top_dues(cs)):
-            say += f" Sabse zyada baaki: {top}."
+            say += T(f" Sabse zyada baaki: {top}.", f" Highest dues: {top}.")
         return {"open": False, "credit": cr, "payments": pa, "open_outstanding": day["open_outstanding"],
                 "close_outstanding": out, "top": top, "say": say}
 
@@ -621,7 +661,10 @@ def _when(due):
     if not due:
         return ""
     n = (datetime.fromisoformat(due).date() - _today_ist()).days
-    return {0: " aaj", 1: " kal", 2: " parso"}.get(n, f" {datetime.fromisoformat(due).strftime('%A')} ko" if 0 < n < 7 else f" {due} ko")
+    wd = datetime.fromisoformat(due).strftime('%A')
+    if LANG.get() == "en":
+        return {0: " today", 1: " tomorrow", 2: " day after tomorrow"}.get(n, f" on {wd}" if 0 < n < 7 else f" on {due}")
+    return {0: " aaj", 1: " kal", 2: " parso"}.get(n, f" {wd} ko" if 0 < n < 7 else f" {due} ko")
 
 
 _MONEY_NOTE = ("paise", "paisa", "payment", "udhar", "rupaye", "baki", "hisab", "vasuli", "tagada")
@@ -635,28 +678,28 @@ def _save_note(c, sid, d, text, matches, item=None):
     if d["intent"] == "MISSED":
         item = (P.normalize(item) if item else None) or P.missed_item(text, d["name"])
         if not item:
-            return d | {"status": "missing_item", "customer": cust, "say": "Kaunsa product nahi tha? Main yaad rakh sakti hoon."}
+            return d | {"status": "missing_item", "customer": cust, "say": T("Kaunsa product nahi tha? Main yaad rakh sakti hoon.", "Which product was out of stock? I'll remember it.")}
         c.execute("INSERT INTO notes(kind,text,customer_id,item,due,created_at,shop_id) VALUES('missed',?,?,?,?,?,?)",
                   (text, cust and cust["id"], item, due, now(), sid))
-        say = f"Theek hai, {item.title()} ka ek missed-demand note jod diya."
-        return d | {"status": "noted", "customer": cust, "say": say + (f" {when.capitalize()} yaad dila dungi." if due else "")}
+        say = T(f"Theek hai, {item.title()} ka ek missed-demand note jod diya.", f"Okay, added a missed-demand note for {item.title()}.")
+        return d | {"status": "noted", "customer": cust, "say": say + (T(f" {when.capitalize()} yaad dila dungi.", f" I'll remind you {when}.") if due else "")}
     c.execute("INSERT INTO notes(kind,text,customer_id,due,created_at,shop_id) VALUES('todo',?,?,?,?,?)", (text, cust and cust["id"], due, now(), sid))
-    later = f"{when.capitalize()} reminder de dungi." if due else "Yaad rakh liya, poochne par bata dungi."
+    later = T(f"{when.capitalize()} reminder de dungi.", f"I'll remind you {when}.") if due else T("Yaad rakh liya, poochne par bata dungi.", "Noted, I'll tell you when you ask.")
     if cust and cust["balance"] > 0 and any(w in d["normalized"] for w in _MONEY_NOTE):
-        return d | {"status": "noted", "customer": cust, "say": f"Theek hai. {cust['name'].split()[0]} ka ₹{_fmt(cust['balance'])} pending hai. {later}"}
-    return d | {"status": "noted", "customer": cust, "say": f"Theek hai. {later}"}
+        return d | {"status": "noted", "customer": cust, "say": T(f"Theek hai. {cust['name'].split()[0]} ka ₹{_fmt(cust['balance'])} pending hai. {later}", f"Okay. {cust['name'].split()[0]} has ₹{_fmt(cust['balance'])} pending. {later}")}
+    return d | {"status": "noted", "customer": cust, "say": T(f"Theek hai. {later}", f"Okay. {later}")}
 
 
 def _missed_report(c, sid):
     since = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat(timespec="seconds")
     rows = c.execute("SELECT item, customer_id FROM notes WHERE shop_id=? AND kind='missed' AND created_at>=?", (sid, since)).fetchall()
     if not rows:
-        return "Is hafte koi maal ki kami note nahi hui."
+        return T("Is hafte koi maal ki kami note nahi hui.", "No out-of-stock items noted this week.")
     counts = {}
     for r in rows:
         counts[r["item"] or "kuch aur"] = counts.get(r["item"] or "kuch aur", 0) + 1
-    top = ", ".join(f"{k} {v} baar" for k, v in sorted(counts.items(), key=lambda kv: -kv[1])[:5])
-    return f"Is hafte {len(rows)} baar grahakon ne aisa maal maanga jo nahi tha: {top}. Yeh stock mangwa lijiye."
+    top = ", ".join(T(f"{k} {v} baar", f"{k} {v} times") for k, v in sorted(counts.items(), key=lambda kv: -kv[1])[:5])
+    return T(f"Is hafte {len(rows)} baar grahakon ne aisa maal maanga jo nahi tha: {top}. Yeh stock mangwa lijiye.", f"This week customers asked {len(rows)} times for items you didn't have: {top}. Restock these.")
 
 
 def _forgot(c, sid, cs):
@@ -666,27 +709,27 @@ def _forgot(c, sid, cs):
     out, missed = [], {}
     for r in c.execute("SELECT n.*, cu.name AS cname FROM notes n LEFT JOIN customers cu ON cu.id=n.customer_id "
                        "WHERE n.shop_id=? AND n.done=0 AND (n.due IS NULL OR n.due<=?) ORDER BY n.due IS NULL, n.due, n.id LIMIT 12", (sid, upto)):
-        tag = "" if not r["due"] else " (der ho gayi)" if r["due"] < today.isoformat() else " (kal)" if r["due"] > today.isoformat() else ""
+        tag = "" if not r["due"] else T(" (der ho gayi)", " (overdue)") if r["due"] < today.isoformat() else T(" (kal)", " (tomorrow)") if r["due"] > today.isoformat() else ""
         if r["kind"] == "missed":
             missed.setdefault((r["item"] or "kuch").title(), []).append(r["cname"])
             continue
         cust = next((x for x in cs if x["id"] == r["customer_id"]), None)
         if cust and cust["balance"] > 0 and any(w in P.normalize(r["text"]) for w in _MONEY_NOTE):
-            out.append(f"{cust['name'].split()[0]} ka ₹{_fmt(cust['balance'])} payment{tag}")
+            out.append(T(f"{cust['name'].split()[0]} ka ₹{_fmt(cust['balance'])} payment{tag}", f"{cust['name'].split()[0]}'s ₹{_fmt(cust['balance'])} payment{tag}"))
         else:
             out.append(f"{r['text'].strip().rstrip('.?')}{tag}")
     for item, who in missed.items():
         named = [w for w in who if w]
         if len(who) == 1:
-            out.append(f"{named[0] if named else 'ek grahak'} ne {item} maanga tha jo nahi tha")
+            out.append(T(f"{named[0] if named else 'ek grahak'} ne {item} maanga tha jo nahi tha", f"{named[0] if named else 'A customer'} asked for {item}, which was out of stock"))
         else:
-            out.append(f"{len(who)} grahakon ne {item} maanga jo nahi tha")
+            out.append(T(f"{len(who)} grahakon ne {item} maanga jo nahi tha", f"{len(who)} customers asked for {item}, which was out of stock"))
     since = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat(timespec="seconds")
     for x in sorted(cs, key=lambda x: -x["balance"]):
         if len(out) >= 6:
             break
         if x["balance"] >= 1000 and not c.execute("SELECT 1 FROM transactions WHERE customer_id=? AND type='PAYMENT' AND created_at>=?", (x["id"], since)).fetchone():
-            out.append(f"{x['name'].split()[0]} ka ₹{_fmt(x['balance'])} 30 din se baaki")
+            out.append(T(f"{x['name'].split()[0]} ka ₹{_fmt(x['balance'])} 30 din se baaki", f"{x['name'].split()[0]}'s ₹{_fmt(x['balance'])} due for 30 days"))
     return out
 
 
@@ -706,6 +749,6 @@ def list_notes(sid: int = Depends(auth)):
 def note_done(nid: int, sid: int = Depends(auth)):
     with db() as c:
         if not c.execute("SELECT 1 FROM notes WHERE id=? AND shop_id=?", (nid, sid)).fetchone():
-            raise HTTPException(404, "Note not found")
+            raise HTTPException(404, T("Note nahi mila", "Note not found"))
         c.execute("UPDATE notes SET done=1 WHERE id=? AND shop_id=?", (nid, sid))
     return {"ok": True}

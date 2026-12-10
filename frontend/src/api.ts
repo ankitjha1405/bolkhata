@@ -1,4 +1,4 @@
-export type Customer = { id: number; name: string; phone: string | null; opening_balance: number; balance: number; created_at: string; last_activity: string | null; score?: number }
+export type Customer = { id: number; name: string; title: string | null; relation: string | null; phone: string | null; opening_balance: number; balance: number; created_at: string; last_activity: string | null; score?: number }
 export type Tx = { id: number; customer_id: number; customer_name: string; type: 'CREDIT' | 'PAYMENT'; amount: number; description: string | null; created_at: string }
 export type Note = { id: number; kind: 'todo' | 'missed'; text: string; customer_id: number | null; customer_name: string | null; item: string | null; due: string | null; done: number; created_at: string }
 export type Dashboard = { today_credit: number; today_payments: number; total_outstanding: number; customer_count: number; recent: Tx[] }
@@ -20,6 +20,7 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = body === undefined ? {} : { 'Content-Type': 'application/json' }
   const t = auth.token()
   if (t) headers.Authorization = `Bearer ${t}`
+  try { if (localStorage.getItem('lang') === 'en') headers['X-Lang'] = 'en' } catch { /* private mode */ } // server replies in the app language
   const r = await fetch(`/api${path}`, body === undefined ? { headers } : { method: 'POST', headers, body: JSON.stringify(body) })
   if (r.status === 401 && t && !path.startsWith('/auth/')) { auth.set(null); location.reload() } // session expired: back to login
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail?.toString() || `Server error ${r.status}`)
@@ -33,6 +34,7 @@ export const api = {
   dashboard: () => call<Dashboard>('/dashboard'),
   customers: (q = '') => call<Customer[]>(`/customers${q ? `?q=${encodeURIComponent(q)}` : ''}`),
   customer: (id: number) => call<Customer & { transactions: Tx[] }>(`/customers/${id}`),
+  editCustomer: (id: number, b: { name: string; title: string; phone: string; relation: string }) => call<Customer>(`/customers/${id}`, b),
   createCustomer: (b: { name: string; phone?: string; opening_balance: number }) => call<Customer>('/customers', b),
   transactions: () => call<Tx[]>('/transactions'),
   preview: (text: string, customer_id?: number, alternatives: string[] = [], last_customer_id?: number, item?: string) => call<Preview>('/transactions/preview', { text, customer_id, alternatives, last_customer_id, item }),

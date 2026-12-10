@@ -2,8 +2,8 @@ import * as VP from './voiceprint'
 
 // Chrome Web Speech API wrappers. Languages live here so new ones are one line each.
 export const LANGS = {
-  hi: { label: 'हिन्दी (Hindi)', stt: 'hi-IN', tts: 'hi-IN' },
   hinglish: { label: 'Hinglish', stt: 'en-IN', tts: 'hi-IN' },
+  en: { label: 'English', stt: 'en-IN', tts: 'en-IN' },
 } as const
 export type Lang = keyof typeof LANGS
 

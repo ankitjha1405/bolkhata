@@ -118,3 +118,13 @@ def test_off_topic_is_not_a_reminder():
     assert r["status"] == "unclear" and r["say"].startswith("Yeh main nahi kar sakti"), r
     assert pv("Sharma ji ka samaan alag rakhna")["status"] == "noted"   # customer named -> still a reminder
     assert pv("Kal gas cylinder book karna hai")["status"] == "noted"   # time said -> still a reminder
+
+
+def test_english_replies():
+    en = {"X-Lang": "en"}
+    r = c.post("/api/transactions/preview", json={"text": "Suresh paid 200"}, headers=en).json()
+    assert r["status"] == "confirm" and r["say"].startswith("Record 200 rupees received from Suresh"), r
+    assert c.post("/api/transactions/preview", json={"text": "namaste"}, headers=en).json()["say"].startswith("Sorry")
+    assert "Total due" in c.post("/api/transactions/preview", json={"text": "kul udhaar kitna hai"}, headers=en).json()["say"]
+    assert "pending" in c.get("/api/notes", headers=en).json()["missed_report"] or "week" in c.get("/api/notes", headers=en).json()["missed_report"]
+    assert pv("kul udhaar kitna hai")["say"].startswith("Kul baaki")  # default stays Hinglish

@@ -66,3 +66,11 @@ def test_auth_and_isolation():
     for _ in range(5):
         assert a.post("/api/auth/login", json={"phone": "9000000009", "pin": "0000"}).status_code == 401
     assert a.post("/api/auth/login", json={"phone": "9000000009", "pin": "5678"}).status_code == 429  # locked after 5 wrong
+
+
+def test_edit_customer():
+    r = c.post(f"/api/customers/{RAMESH}", json={"name": "ramesh kumar", "title": "Bhaiya", "phone": "9876500001", "relation": "Padosi"})
+    assert r.status_code == 200 and (r.json()["title"], r.json()["relation"], r.json()["balance"] > 0) == ("Bhaiya", "Padosi", True)
+    assert c.post(f"/api/customers/{RAMESH}", json={"name": ""}).status_code == 422
+    other = TestClient(main.app, headers={"Authorization": "Bearer " + c.post("/api/auth/signup", json={"shop_name": "Y", "phone": "9000000077", "pin": "1111"}).json()["token"]})
+    assert other.post(f"/api/customers/{RAMESH}", json={"name": "Hacked"}).status_code == 404

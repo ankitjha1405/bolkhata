@@ -8,6 +8,7 @@ Voice-first digital khata for Indian kirana shops. Speak a credit or repayment i
 
 - **Browser (React + Vite + Tailwind):** Chrome Web Speech API listens, SpeechSynthesis talks back. Typing and sample buttons are the fallback.
 - **API (FastAPI):** `/preview` parses the sentence and validates it without writing; `/transactions` saves atomically. Balances are always computed on the server.
+- **Language:** Profile → Bhasha switches every word in the app and the assistant's replies between Hinglish and English (sent to the API as an `X-Lang` header).
 - **Login:** each shop signs up with mobile number + 4–6 digit PIN (hashed, locks for 15 min after 5 wrong tries). The app keeps a signed 30-day token; every API call is scoped to that shop.
 - **Data (SQLite / Postgres):** shops, customers, transactions, shop days, notes. SQLite on the `bolkhata-data` Docker volume; Postgres (Neon) when `DATABASE_URL` is set, required on Vercel so data survives.
 
@@ -67,7 +68,7 @@ Dashboard (today's credit and repayments, total outstanding, recent activity) ·
 
 ## API
 
-`POST /api/auth/signup` · `POST /api/auth/login` · `GET /api/auth/me` · (all below need `Authorization: Bearer <token>`) `GET /api/dashboard` · `GET|POST /api/customers` · `GET /api/customers/{id}` · `POST /api/transactions/preview` · `POST /api/transactions` · `GET /api/transactions`
+`POST /api/auth/signup` · `POST /api/auth/login` · `GET /api/auth/me` · (all below need `Authorization: Bearer <token>`) `GET /api/dashboard` · `GET|POST /api/customers` · `GET /api/customers/{id}` · `POST /api/customers/{id}` (edit name, title, phone, relation) · `POST /api/transactions/preview` · `POST /api/transactions` · `GET /api/transactions`
 
 ## Dev
 
