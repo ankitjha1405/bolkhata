@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, rs, when, type Customer, type Dashboard, type Note, type Preview, type Tx } from './api'
+import { api, auth, rs, when, type Shop, type Customer, type Dashboard, type Note, type Preview, type Tx } from './api'
 import { LANGS, canListen, lastAlternatives, lastUnclear, listen, speak, wake, type Lang, type Listener } from './voice'
 import * as VP from './voiceprint'
 
@@ -54,6 +54,58 @@ const time = (iso: string) => when(iso).split(', ').pop()!
 const NAV: [Page, string, string][] = [['overview', 'Home', 'Aaj ki dukaan'], ['customers', 'Khata', 'Grahak'], ['talk', 'Bolo', 'Bolke entry'], ['transactions', 'Hisab', 'Saari entries'], ['settings', 'Profile', 'Settings']]
 
 export default function App() {
+  const [shop, setShop] = useState<Shop | null>(null)
+  const [authed, setAuthed] = useState(!!auth.token())
+  useEffect(() => { if (authed) api.me().then(setShop).catch(() => {}) }, [authed])
+  const logout = () => { auth.set(null); setShop(null); setAuthed(false) }
+  if (!authed) return <Login done={(t, s) => { auth.set(t); setShop(s); setAuthed(true) }} />
+  return <Ledger shop={shop} logout={logout} />
+}
+
+function Login({ done }: { done: (token: string, shop: Shop) => void }) {
+  const [mode, setMode] = useState<'login' | 'signup'>('login')
+  const [f, setF] = useState({ shop_name: '', owner: '', phone: '', pin: '', pin2: '', demo: false })
+  const [err, setErr] = useState('')
+  const [busy, setBusy] = useState(false)
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value })
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault(); setErr('')
+    if (mode === 'signup' && f.pin !== f.pin2) return setErr('Dono PIN ek jaise nahi hain.')
+    setBusy(true)
+    try {
+      const r = mode === 'login' ? await api.login(f.phone, f.pin)
+        : await api.signup({ shop_name: f.shop_name, owner: f.owner || undefined, phone: f.phone, pin: f.pin, demo: f.demo })
+      done(r.token, r.shop)
+    } catch (e) { setErr((e as Error).message) }
+    setBusy(false)
+  }
+  const cls = 'h-12 w-full rounded-[10px] border border-line bg-white px-3 text-[16px] outline-none focus:border-navy'
+  const pin = { inputMode: 'numeric' as const, pattern: '\\d{4,6}', minLength: 4, maxLength: 6, type: 'password', required: true, title: '4 se 6 ankon ka PIN' }
+  return (
+    <div className="grid min-h-screen place-items-center px-4 py-10">
+      <form onSubmit={submit} className="card flex w-full max-w-[400px] flex-col gap-3 p-6">
+        <Logo className="mb-2 text-3xl" />
+        <h1 className="font-display text-[24px] font-extrabold text-navy">{mode === 'login' ? 'Login karein' : 'Naya khata banaiye'}</h1>
+        {mode === 'signup' && <>
+          <label className="grid gap-1 text-sm text-muted">Dukaan ka naam<input required maxLength={80} className={cls} value={f.shop_name} onChange={set('shop_name')} autoComplete="organization" /></label>
+          <label className="grid gap-1 text-sm text-muted">Aapka naam (optional)<input maxLength={80} className={cls} value={f.owner} onChange={set('owner')} autoComplete="name" /></label>
+        </>}
+        <label className="grid gap-1 text-sm text-muted">Mobile number<input required inputMode="tel" autoComplete="tel" className={cls} placeholder="98765 43210" value={f.phone} onChange={set('phone')} /></label>
+        <label className="grid gap-1 text-sm text-muted">PIN (4–6 ank)<input {...pin} className={cls} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} value={f.pin} onChange={set('pin')} /></label>
+        {mode === 'signup' && <>
+          <label className="grid gap-1 text-sm text-muted">PIN dobara<input {...pin} className={cls} autoComplete="new-password" value={f.pin2} onChange={set('pin2')} /></label>
+          <label className="flex items-center gap-2 text-sm text-muted"><input type="checkbox" checked={f.demo} onChange={set('demo')} className="size-4" />Sample grahak daal do (try karne ke liye)</label>
+        </>}
+        {err && <p role="alert" className="text-sm text-due">{err}</p>}
+        <button disabled={busy} className="btn-red h-12">{busy ? 'Ruko…' : mode === 'login' ? 'Login' : 'Khata banao'}</button>
+        <button type="button" onClick={() => { setMode(mode === 'login' ? 'signup' : 'login'); setErr('') }} className="text-sm font-semibold text-navy underline">
+          {mode === 'login' ? 'Naya khata banaiye' : 'Pehle se khata hai? Login'}</button>
+      </form>
+    </div>
+  )
+}
+
+function Ledger({ shop: me, logout }: { shop: Shop | null; logout: () => void }) {
   const [page, setPage] = useState<Page>('overview')
   const [lang, setLang] = useState<Lang>((store.get('lang') as Lang) || 'hinglish')
   const [dash, setDash] = useState<Dashboard | null>(null)
@@ -119,7 +171,7 @@ export default function App() {
             ? <CustomerDetail id={openCustomer} tick={tick} back={() => setOpenCustomer(null)} />
             : <Customers tick={tick} open={setOpenCustomer} onCreated={refresh} total={dash?.total_outstanding} />)}
           {page === 'transactions' && <Transactions tick={tick} />}
-          {page === 'settings' && <Settings lang={lang} setLang={setLang} shopOpen={shopOpen} busy={shopBusy} onClose={() => shop('close')} />}
+          {page === 'settings' && <Settings me={me} logout={logout} lang={lang} setLang={setLang} shopOpen={shopOpen} busy={shopBusy} onClose={() => shop('close')} />}
         </div>
       </main>
 
@@ -666,10 +718,15 @@ function Transactions({ tick }: { tick: number }) {
   )
 }
 
-function Settings({ lang, setLang, shopOpen, busy, onClose }: { lang: Lang; setLang: (l: Lang) => void; shopOpen: boolean | null; busy: boolean; onClose: () => void }) {
+function Settings({ me, logout, lang, setLang, shopOpen, busy, onClose }: { me: Shop | null; logout: () => void; lang: Lang; setLang: (l: Lang) => void; shopOpen: boolean | null; busy: boolean; onClose: () => void }) {
   return (
     <div className="grid items-start gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)] md:gap-6">
       <div className="flex flex-col gap-4">
+        <section className="card flex items-center justify-between gap-3 p-4 md:p-6">
+          <div className="min-w-0"><h2 className="truncate font-display text-[19px] font-semibold text-navy">{me?.name ?? '…'}</h2>
+            <p className="text-[15px] text-muted">{me?.owner ? `${me.owner} · ` : ''}{me?.phone}</p></div>
+          <button onClick={logout} className="btn-line flex-none">Logout</button>
+        </section>
         <section className="card flex flex-col gap-4 p-4 md:p-6">
           <div><h2 className="font-display text-[19px] font-semibold text-navy">Bhasha</h2><p className="text-[15px] text-muted">App aur awaaz, dono isi bhasha mein</p></div>
           <div className="flex flex-wrap gap-2">

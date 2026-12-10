@@ -8,7 +8,8 @@ Voice-first digital khata for Indian kirana shops. Speak a credit or repayment i
 
 - **Browser (React + Vite + Tailwind):** Chrome Web Speech API listens, SpeechSynthesis talks back. Typing and sample buttons are the fallback.
 - **API (FastAPI):** `/preview` parses the sentence and validates it without writing; `/transactions` saves atomically. Balances are always computed on the server.
-- **Data (SQLite):** customers + transactions on the `bolkhata-data` Docker volume.
+- **Login:** each shop signs up with mobile number + 4–6 digit PIN (hashed, locks for 15 min after 5 wrong tries). The app keeps a signed 30-day token; every API call is scoped to that shop.
+- **Data (SQLite / Postgres):** shops, customers, transactions, shop days, notes. SQLite on the `bolkhata-data` Docker volume; Postgres (Neon) when `DATABASE_URL` is set, required on Vercel so data survives.
 
 Flow: tap mic → "Namaste! Aaj kya entry karni hai?" → *"Ramesh ko 250 rupaye ka samaan udhaar diya"* → "Ramesh Kumar ke khate mein 250 rupaye jod doon?" → *"haan"* → "Ho gaya! Ramesh Kumar ka total udhaar ab 750 rupaye hai."
 
@@ -24,7 +25,7 @@ docker compose up --build
 
 Open **http://localhost:3000** in Chrome. No `.env` and no API keys needed (`.env.example` lists the optional settings, e.g. `FRONTEND_PORT`). Data persists across restarts; `docker compose down -v` resets to demo data.
 
-No login. Demo data: 6 customers (Ramesh Kumar ₹500 opening, Suresh Yadav, Sunita Devi, Mohan Lal, Priya Sharma, Rajesh Gupta) with recent entries.
+Open the app, tap **Naya khata banaiye**, and tick "Sample grahak" to get demo data: 6 customers (Ramesh Kumar ₹500 opening, Suresh Yadav, Sunita Devi, Mohan Lal, Priya Sharma, Rajesh Gupta) with recent entries.
 
 ## Try saying
 
@@ -66,7 +67,7 @@ Dashboard (today's credit and repayments, total outstanding, recent activity) ·
 
 ## API
 
-`GET /api/dashboard` · `GET|POST /api/customers` · `GET /api/customers/{id}` · `POST /api/transactions/preview` · `POST /api/transactions` · `GET /api/transactions`
+`POST /api/auth/signup` · `POST /api/auth/login` · `GET /api/auth/me` · (all below need `Authorization: Bearer <token>`) `GET /api/dashboard` · `GET|POST /api/customers` · `GET /api/customers/{id}` · `POST /api/transactions/preview` · `POST /api/transactions` · `GET /api/transactions`
 
 ## Dev
 

@@ -5,6 +5,9 @@ from fastapi.testclient import TestClient
 import parser as P, main
 
 c = TestClient(main.app)
+c.headers["Authorization"] = "Bearer " + c.post("/api/auth/signup", json={"shop_name": "Test", "phone": "9000000002", "pin": "1234", "demo": True}).json()["token"]
+ID = {x["name"].split()[0]: x["id"] for x in c.get("/api/customers").json()}
+RAMESH = ID["Ramesh"]
 pv = lambda t, **k: c.post("/api/transactions/preview", json={"text": t, **k}).json()
 
 
@@ -29,7 +32,7 @@ def test_remind_today_items_receipt():
     r = pv("Ramesh ko yaad dilao")
     assert r["status"] == "remind" and r["link"].startswith("https://wa.me/919876500001?text="), r
     assert "Aaj" in pv("aaj ka hisaab batao")["say"]
-    s = c.post("/api/transactions", json={"customer_id": 1, "type": "CREDIT", "amount": 90, "description": "2 kilo atta"}).json()
+    s = c.post("/api/transactions", json={"customer_id": RAMESH, "type": "CREDIT", "amount": 90, "description": "2 kilo atta"}).json()
     assert "wa.me" in s["receipt_link"]
     assert "2 kilo atta" in pv("Ramesh ne kya kya liya")["say"]
 
@@ -42,7 +45,7 @@ def test_risk_flag():
 
 def test_learned_alias():
     assert pv("Remix ko 100 udhaar")["status"] == "new_customer"
-    assert c.post("/api/aliases", json={"heard": "remix", "customer_id": 1}).status_code == 201
+    assert c.post("/api/aliases", json={"heard": "remix", "customer_id": RAMESH}).status_code == 201
     r = pv("Remix ko 100 udhaar")
     assert r["status"] == "confirm" and r["customer"]["name"] == "Ramesh Kumar", r
 
@@ -50,7 +53,7 @@ def test_learned_alias():
 def test_relevant_questions():
     r = pv("850 add karo uske account me")
     assert r["status"] == "missing_customer" and r["say"].startswith("Kiske account"), r
-    r = pv("850 add karo uske account me", last_customer_id=3)
+    r = pv("850 add karo uske account me", last_customer_id=ID["Sunita"])
     assert r["status"] == "confirm" and r["customer"]["name"] == "Sunita Devi", r
     assert pv("Mohan ko udhaar")["say"] == "Mohan Lal ko kitne ka udhaar?"
     assert "udhaar likhna hai ya payment" in pv("Sunita 400")["say"]
@@ -63,7 +66,7 @@ def test_shop_open_close():
     o = c.post("/api/shop/open").json()
     assert o["open"] and "khul gayi" in o["say"]
     assert "pehle se khuli" in c.post("/api/shop/open").json()["say"]
-    c.post("/api/transactions", json={"customer_id": 4, "type": "CREDIT", "amount": 100})
+    c.post("/api/transactions", json={"customer_id": ID["Mohan"], "type": "CREDIT", "amount": 100})
     cl = c.post("/api/shop/close").json()
     assert cl["credit"] >= 100 and cl["say"].startswith("Dukaan band") and "Subah baaki" in cl["say"], cl
     assert c.get("/api/shop").json()["open"] is False

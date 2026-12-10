@@ -1,7 +1,7 @@
-import os, sqlite3, uuid
+import base64, hashlib, hmac, os, secrets, sqlite3, time, uuid
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 import parser as P
 
@@ -62,6 +62,9 @@ def now():
 def init():
     with db() as c:
         c.executescript("""
+        CREATE TABLE IF NOT EXISTS shops(id INTEGER PRIMARY KEY, name TEXT NOT NULL, owner TEXT, phone TEXT NOT NULL UNIQUE,
+          pin_hash TEXT NOT NULL, failed INTEGER NOT NULL DEFAULT 0, locked_until REAL NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS app_secret(id INTEGER PRIMARY KEY, value TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS customers(id INTEGER PRIMARY KEY, name TEXT NOT NULL, phone TEXT,
           opening_balance REAL NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS transactions(id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id),
@@ -71,43 +74,150 @@ def init():
           open_outstanding REAL NOT NULL, close_outstanding REAL);
         CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('todo','missed')), text TEXT NOT NULL,
           customer_id INTEGER REFERENCES customers(id), item TEXT, due TEXT, done INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
-        CREATE TABLE IF NOT EXISTS aliases(heard TEXT PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id));
+        CREATE TABLE IF NOT EXISTS shop_aliases(shop_id INTEGER NOT NULL, heard TEXT NOT NULL, customer_id INTEGER NOT NULL REFERENCES customers(id),
+          PRIMARY KEY(shop_id, heard));
         """)
-        if c.execute("SELECT COUNT(*) FROM customers").fetchone()[0] == 0:
-            seed(c)
+        for t in ("customers", "shop_days", "notes"):  # older DBs: add owner column; rows from before login stay hidden (shop_id NULL)
+            if PG_URL:
+                c.execute(f"ALTER TABLE {t} ADD COLUMN IF NOT EXISTS shop_id INTEGER REFERENCES shops(id)")
+            elif "shop_id" not in [r[1] for r in c.execute(f"PRAGMA table_info({t})")]:
+                c.execute(f"ALTER TABLE {t} ADD COLUMN shop_id INTEGER REFERENCES shops(id)")
+        if not c.execute("SELECT 1 FROM app_secret").fetchone():
+            c.execute("INSERT INTO app_secret(id, value) VALUES(1, ?)", (secrets.token_hex(32),))
+        global SECRET
+        SECRET = (os.getenv("AUTH_SECRET") or c.execute("SELECT value FROM app_secret").fetchone()[0]).encode()
 
 
-def seed(c):
+def seed(c, sid):
+    """Sample khata for demos/tests."""
     t0 = datetime.now(timezone.utc)
     ago = lambda **k: (t0 - timedelta(**k)).isoformat(timespec="seconds")
     people = [("Ramesh Kumar", "9876500001", 500), ("Suresh Yadav", "9876500002", 0), ("Sunita Devi", None, 1200),
               ("Mohan Lal", "9876500004", 300), ("Priya Sharma", None, 0), ("Rajesh Gupta", "9876500006", 800)]
-    for n, p, ob in people:
-        c.execute("INSERT INTO customers(name,phone,opening_balance,created_at) VALUES(?,?,?,?)", (n, p, ob, ago(days=30)))
+    ids = [c.execute("INSERT INTO customers(name,phone,opening_balance,created_at,shop_id) VALUES(?,?,?,?,?) RETURNING id",
+                     (n, p, ob, ago(days=30), sid)).fetchone()[0] for n, p, ob in people]
     txs = [(2, "CREDIT", 450, "Atta, daal", ago(days=3)), (3, "PAYMENT", 500, "Cash", ago(days=2)), (4, "CREDIT", 120, "Doodh", ago(days=1)),
            (5, "CREDIT", 680, "Mahine ka samaan", ago(hours=5)), (6, "PAYMENT", 300, "UPI", ago(hours=3)), (2, "PAYMENT", 200, "Cash", ago(hours=1))]
-    c.executemany("INSERT INTO transactions(customer_id,type,amount,description,created_at) VALUES(?,?,?,?,?)", txs)
+    c.executemany("INSERT INTO transactions(customer_id,type,amount,description,created_at) VALUES(?,?,?,?,?)", [(ids[i - 1], *r) for i, *r in txs])
 
 
 BAL_SQL = """SELECT c.*, c.opening_balance
   + COALESCE(SUM(CASE WHEN t.type='CREDIT' THEN t.amount END),0)
   - COALESCE(SUM(CASE WHEN t.type='PAYMENT' THEN t.amount END),0) AS balance,
   MAX(t.created_at) AS last_activity
-  FROM customers c LEFT JOIN transactions t ON t.customer_id=c.id {where} GROUP BY c.id ORDER BY c.name"""
+  FROM customers c LEFT JOIN transactions t ON t.customer_id=c.id WHERE c.shop_id=? {where} GROUP BY c.id ORDER BY c.name"""
+MINE = "customer_id IN (SELECT id FROM customers WHERE shop_id=?)"  # scopes transactions to one shop
 
 
-def customers(c, cid=None):
-    rows = c.execute(BAL_SQL.format(where="WHERE c.id=?" if cid else ""), (cid,) if cid else ()).fetchall()
+def customers(c, sid, cid=None):
+    rows = c.execute(BAL_SQL.format(where="AND c.id=?" if cid else ""), (sid, cid) if cid else (sid,)).fetchall()
     return [dict(r) for r in rows]
 
 
-def tx_rows(c, where="", args=(), limit=100):
+def tx_rows(c, sid, where="", args=(), limit=100):
     return [dict(r) for r in c.execute(
-        f"SELECT t.*, c.name AS customer_name FROM transactions t JOIN customers c ON c.id=t.customer_id {where} ORDER BY t.created_at DESC, t.id DESC LIMIT ?",
-        (*args, limit))]
+        f"SELECT t.*, c.name AS customer_name FROM transactions t JOIN customers c ON c.id=t.customer_id WHERE c.shop_id=? {where} ORDER BY t.created_at DESC, t.id DESC LIMIT ?",
+        (sid, *args, limit))]
 
 
+SECRET = b""
 init()
+
+
+# ---- auth: phone + PIN, stateless signed token (no SMS provider needed) ----
+TOKEN_DAYS, MAX_FAILS, LOCK_SEC = 30, 5, 15 * 60
+
+
+def _hash_pin(pin, salt=None):
+    salt = salt or secrets.token_hex(16)
+    return salt + "$" + hashlib.pbkdf2_hmac("sha256", pin.encode(), salt.encode(), 200_000).hex()
+
+
+def _check_pin(pin, stored):
+    return hmac.compare_digest(_hash_pin(pin, stored.split("$")[0]), stored)
+
+
+def _token(sid):
+    body = f"{sid}.{int(time.time()) + TOKEN_DAYS * 86400}"
+    sig = hmac.new(SECRET, body.encode(), hashlib.sha256).hexdigest()
+    return base64.urlsafe_b64encode(f"{body}.{sig}".encode()).decode()
+
+
+def auth(authorization: str | None = Header(None)) -> int:
+    """Dependency: returns the logged-in shop id or 401."""
+    try:
+        sid, exp, sig = base64.urlsafe_b64decode(authorization.removeprefix("Bearer ").encode()).decode().split(".")
+        ok = hmac.compare_digest(hmac.new(SECRET, f"{sid}.{exp}".encode(), hashlib.sha256).hexdigest(), sig) and int(exp) > time.time()
+    except Exception:
+        ok = False
+    if not ok:
+        raise HTTPException(401, "Login karein")
+    return int(sid)
+
+
+def _phone(p):
+    d = "".join(ch for ch in p if ch.isdigit())[-10:]
+    if len(d) != 10:
+        raise HTTPException(422, "10 digit mobile number daaliye")
+    return d
+
+
+class SignupIn(BaseModel):
+    shop_name: str = Field(min_length=1, max_length=80)
+    owner: str | None = Field(None, max_length=80)
+    phone: str = Field(max_length=20)
+    pin: str = Field(pattern=r"^\d{4,6}$")
+    demo: bool = False  # fill with sample customers to try the app
+
+
+class LoginIn(BaseModel):
+    phone: str = Field(max_length=20)
+    pin: str = Field(max_length=6)
+
+
+def _shop_out(r):
+    return {"id": r["id"], "name": r["name"], "owner": r["owner"], "phone": r["phone"]}
+
+
+@app.post("/api/auth/signup", status_code=201)
+def signup(body: SignupIn):
+    phone = _phone(body.phone)
+    with db() as c:
+        if c.execute("SELECT 1 FROM shops WHERE phone=?", (phone,)).fetchone():
+            raise HTTPException(409, "Is number se khata pehle se hai. Login karein.")
+        sid = c.execute("INSERT INTO shops(name,owner,phone,pin_hash,created_at) VALUES(?,?,?,?,?) RETURNING id",
+                        (body.shop_name.strip(), (body.owner or "").strip() or None, phone, _hash_pin(body.pin), now())).fetchone()[0]
+        if body.demo:
+            seed(c, sid)
+        shop = c.execute("SELECT * FROM shops WHERE id=?", (sid,)).fetchone()
+        return {"token": _token(sid), "shop": _shop_out(shop)}
+
+
+@app.post("/api/auth/login")
+def login(body: LoginIn):
+    phone = _phone(body.phone)
+    with db() as c:
+        r = c.execute("SELECT * FROM shops WHERE phone=?", (phone,)).fetchone()
+        if not r:
+            raise HTTPException(401, "Is number se koi khata nahi. Naya khata banaiye.")
+        if r["locked_until"] > time.time():
+            raise HTTPException(429, f"Bahut galat PIN. {int((r['locked_until'] - time.time()) // 60) + 1} minute baad try karein.")
+        good = _check_pin(body.pin, r["pin_hash"])
+        fails = 0 if good else r["failed"] + 1
+        c.execute("UPDATE shops SET failed=?, locked_until=? WHERE id=?",
+                  (0 if fails >= MAX_FAILS else fails, time.time() + LOCK_SEC if fails >= MAX_FAILS else 0, r["id"]))
+    if not good:  # raised after the with-block so the fail count is committed, not rolled back
+        raise HTTPException(401, "PIN galat hai.")
+    return {"token": _token(r["id"]), "shop": _shop_out(r)}
+
+
+@app.get("/api/auth/me")
+def me(sid: int = Depends(auth)):
+    with db() as c:
+        r = c.execute("SELECT * FROM shops WHERE id=?", (sid,)).fetchone()
+        if not r:
+            raise HTTPException(401, "Login karein")
+        return _shop_out(r)
 
 
 @app.get("/api/health")
@@ -116,16 +226,16 @@ def health():
 
 
 @app.get("/api/dashboard")
-def dashboard():
+def dashboard(sid: int = Depends(auth)):
     # shortcut: "today" is fixed to IST (+5:30); make it a shop setting if shops outside India are added
     ist = timezone(timedelta(hours=5, minutes=30))
     today = datetime.now(ist).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc).isoformat(timespec="seconds")
     with db() as c:
-        cs = customers(c)
-        s = lambda typ: c.execute("SELECT COALESCE(SUM(amount),0) FROM transactions WHERE type=? AND created_at>=?", (typ, today)).fetchone()[0]
+        cs = customers(c, sid)
+        s = lambda typ: c.execute(f"SELECT COALESCE(SUM(amount),0) FROM transactions WHERE type=? AND created_at>=? AND {MINE}", (typ, today, sid)).fetchone()[0]
         return {"today_credit": s("CREDIT"), "today_payments": s("PAYMENT"),
                 "total_outstanding": sum(max(x["balance"], 0) for x in cs), "customer_count": len(cs),
-                "recent": tx_rows(c, limit=8)}
+                "recent": tx_rows(c, sid, limit=8)}
 
 
 class CustomerIn(BaseModel):
@@ -135,9 +245,9 @@ class CustomerIn(BaseModel):
 
 
 @app.get("/api/customers")
-def list_customers(q: str | None = None):
+def list_customers(q: str | None = None, sid: int = Depends(auth)):
     with db() as c:
-        cs = customers(c)
+        cs = customers(c, sid)
     if q:
         ids = {m["id"] for m in P.match_customers(q, cs)}
         cs = [x for x in cs if x["id"] in ids or q.lower() in x["name"].lower()]
@@ -145,20 +255,20 @@ def list_customers(q: str | None = None):
 
 
 @app.post("/api/customers", status_code=201)
-def create_customer(body: CustomerIn):
+def create_customer(body: CustomerIn, sid: int = Depends(auth)):
     with db() as c:
-        cid = c.execute("INSERT INTO customers(name,phone,opening_balance,created_at) VALUES(?,?,?,?) RETURNING id",
-                        (body.name.strip().title(), body.phone, body.opening_balance, now())).fetchone()[0]
-        return customers(c, cid)[0]
+        cid = c.execute("INSERT INTO customers(name,phone,opening_balance,created_at,shop_id) VALUES(?,?,?,?,?) RETURNING id",
+                        (body.name.strip().title(), body.phone, body.opening_balance, now(), sid)).fetchone()[0]
+        return customers(c, sid, cid)[0]
 
 
 @app.get("/api/customers/{cid}")
-def get_customer(cid: int):
+def get_customer(cid: int, sid: int = Depends(auth)):
     with db() as c:
-        cs = customers(c, cid)
+        cs = customers(c, sid, cid)
         if not cs:
             raise HTTPException(404, "Customer not found")
-        return cs[0] | {"transactions": tx_rows(c, "WHERE t.customer_id=?", (cid,), 500)}
+        return cs[0] | {"transactions": tx_rows(c, sid, "AND t.customer_id=?", (cid,), 500)}
 
 
 class PreviewIn(BaseModel):
@@ -193,11 +303,11 @@ def _receipt_text(cust, typ, amount, note):
             f"Ab kul baaki: ₹{_fmt(cust['balance'])}.\n— BolKhata")
 
 
-def _match(c, name, cs):
+def _match(c, sid, name, cs):
     """Customer matches for a heard name: learned aliases first ('remix' -> Ramesh), then fuzzy."""
     if not name:
         return []
-    a = c.execute("SELECT customer_id FROM aliases WHERE heard=?", (P.loose(name),)).fetchone()
+    a = c.execute("SELECT customer_id FROM shop_aliases WHERE shop_id=? AND heard=?", (sid, P.loose(name))).fetchone()
     if a:
         return [x | {"score": 1.0} for x in cs if x["id"] == a[0]]
     return [next(x for x in cs if x["id"] == m["id"]) | {"score": m["score"]} for m in P.match_customers(name, cs)]
@@ -212,10 +322,10 @@ def _risk(c, cust, new_balance):
     return None if paid else f"{cust['name']} ne 30 din se koi payment nahi diya, aur baaki {_fmt(new_balance)} ho jayega."
 
 
-def _today(c, cs):
+def _today(c, sid, cs):
     ist = timezone(timedelta(hours=5, minutes=30))
     start = datetime.now(ist).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc).isoformat(timespec="seconds")
-    s = lambda typ: c.execute("SELECT COALESCE(SUM(amount),0), COUNT(*) FROM transactions WHERE type=? AND created_at>=?", (typ, start)).fetchone()
+    s = lambda typ: c.execute(f"SELECT COALESCE(SUM(amount),0), COUNT(*) FROM transactions WHERE type=? AND created_at>=? AND {MINE}", (typ, start, sid)).fetchone()
     (cr, ncr), (pa, npa) = s("CREDIT"), s("PAYMENT")
     top = max(cs, key=lambda x: x["balance"], default=None)
     say = f"Aaj {ncr} entry mein {_fmt(cr)} rupaye udhaar gaya, aur {npa} payment mein {_fmt(pa)} rupaye aaye."
@@ -225,26 +335,26 @@ def _today(c, cs):
 
 
 @app.post("/api/transactions/preview")
-def preview(body: PreviewIn):
+def preview(body: PreviewIn, sid: int = Depends(auth)):
     """Parse speech, validate, and return what WOULD be saved. Never writes."""
     with db() as c:
-        cs = customers(c)
+        cs = customers(c, sid)
         text = P.best_guess([body.text, *[a[:500] for a in body.alternatives]], cs)
         rest, desc = P.describe(text) if not body.customer_id else (text, None)
         d = P.detect(rest) | {"heard": text}
         if desc and d["intent"] in ("NOTE", "MISSED"):  # a note about "woh uncle" is fine without knowing who
-            found = _described(c, desc, cs)
+            found = _described(c, sid, desc, cs)
             if len(found) == 1:
                 body.customer_id = found[0]["id"]
         elif desc:  # "jiska 500 baaki hai" / "kal jo aaye the": find who from the ledger
-            found = _described(c, desc, cs)
+            found = _described(c, sid, desc, cs)
             if not found:
                 return d | {"status": "unknown_customer", "say": "Aisa koi grahak nahi mila. Naam bataiye."}
             if len(found) > 1:
                 names = ", ".join(m["name"] for m in found[:4])
                 return d | {"status": "ambiguous", "matches": found[:4], "say": f"Kaun se? {names}. Naam boliye ya chuniye."}
             body.customer_id = found[0]["id"]
-        if not body.customer_id and (multi := _multi(c, text, cs, d)):
+        if not body.customer_id and (multi := _multi(c, sid, text, cs, d)):
             return multi
         if not body.customer_id and not d["name"] and d["pronoun"] and body.last_customer_id:
             body.customer_id = body.last_customer_id  # "uske account mein" = the customer we just discussed
@@ -252,21 +362,21 @@ def preview(body: PreviewIn):
             matches = [x for x in cs if x["id"] == body.customer_id]
             d["name"] = d["name"] or (matches[0]["name"] if matches else None)
         else:
-            matches = _match(c, d["name"], cs)
+            matches = _match(c, sid, d["name"], cs)
         if d["intent"] == "NOTE" and not (P.has_note_words(text) or P.due_in_days(text) is not None or matches):
             d["intent"] = "UNKNOWN"  # "chai order karna hai": a 'karna hai' with no time, no customer, no 'yaad' is not a shop reminder
         if d["intent"] in ("NOTE", "MISSED"):
-            return _save_note(c, d, text, matches, body.item)
+            return _save_note(c, sid, d, text, matches, body.item)
         if d["intent"] == "QUERY_MISSED":
-            return d | {"status": "answer", "say": _missed_report(c)}
+            return d | {"status": "answer", "say": _missed_report(c, sid)}
         if d["intent"] == "FORGOT":
-            items = _forgot(c, cs)
+            items = _forgot(c, sid, cs)
             say = f"Haan! {_join(items)}." if items else "Nahi, abhi kuch pending nahi hai."
             return d | {"status": "answer", "items": None, "todo": items, "say": say}
         if d["intent"] in ("OPEN_SHOP", "CLOSE_SHOP"):
             return d | {"status": "shop", "action": "open" if d["intent"] == "OPEN_SHOP" else "close", "say": ""}
         if d["intent"] == "QUERY_TODAY":
-            return d | {"status": "answer", "say": _today(c, cs)}
+            return d | {"status": "answer", "say": _today(c, sid, cs)}
         if d["intent"] in ("REMIND", "QUERY_ITEMS"):
             if not matches:
                 return d | {"status": "unknown_customer", "say": f"{d['name'] or 'Is'} naam ka koi grahak nahi mila."}
@@ -277,7 +387,7 @@ def preview(body: PreviewIn):
                 return d | {"status": "remind", "customer": m, "link": _wa(m, _remind_text(m)),
                             "say": f"{m['name']} ka {_fmt(m['balance'])} baaki hai. WhatsApp message taiyaar hai, bhejiye button dabaiye."}
             since = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat(timespec="seconds")
-            got = [r["description"] for r in tx_rows(c, "WHERE t.customer_id=? AND t.type='CREDIT' AND t.created_at>=?", (m["id"], since), 10) if r["description"]]
+            got = [r["description"] for r in tx_rows(c, sid, "AND t.customer_id=? AND t.type='CREDIT' AND t.created_at>=?", (m["id"], since), 10) if r["description"]]
             return d | {"status": "answer", "customer": m,
                         "say": f"Is mahine {m['name']} ne liya: {', '.join(got[:5])}." if got else f"Is mahine {m['name']} ki koi udhaar entry nahi hai."}
         if d["intent"] == "QUERY_TOTAL":
@@ -327,7 +437,7 @@ def preview(body: PreviewIn):
         return d | {"status": "confirm", "customer": m, "new_balance": m["balance"] + delta, "duplicate": bool(dup), "risk": risk, "say": say}
 
 
-def _multi(c, text, cs, whole):
+def _multi(c, sid, text, cs, whole):
     """'Ramesh ko 200, Suresh ne 500 diye aur Sunita ko dedh sau' -> several entries, only if EVERY part is a known customer + amount."""
     parts = P.split_entries(text)
     if len(parts) < 2:
@@ -336,7 +446,7 @@ def _multi(c, text, cs, whole):
     for p in parts:
         d = P.detect(p)
         intent = d["intent"] if d["intent"] in ("CREDIT", "PAYMENT") else whole["intent"]
-        m = _match(c, d["name"], cs)
+        m = _match(c, sid, d["name"], cs)
         if intent not in ("CREDIT", "PAYMENT") or d["amount"] is None or not m or not (0 < d["amount"] <= 1_000_000):
             return None
         m = m[0]
@@ -357,31 +467,33 @@ class TxIn(BaseModel):
 
 
 @app.post("/api/transactions", status_code=201)
-def save(body: TxIn):
+def save(body: TxIn, sid: int = Depends(auth)):
     with db() as c:  # customer create + tx insert are one atomic transaction
         prior = c.execute("SELECT customer_id FROM transactions WHERE request_id=?", (body.request_id,)).fetchone()
+        if prior and not customers(c, sid, prior[0]):
+            raise HTTPException(409, "request_id already used")
         if prior:  # same submit twice (double tap / retry): return the original, don't double-count
-            cust = customers(c, prior[0])[0]
+            cust = customers(c, sid, prior[0])[0]
             return {"customer": cust, "duplicate_submit": True, "say": f"Yeh entry pehle hi ho chuki hai. {cust['name']} ka total udhaar {_fmt(cust['balance'])} rupaye hai."}
         cid = body.customer_id
         if cid is None:
             if not (body.new_customer_name or "").strip():
                 raise HTTPException(422, "customer_id or new_customer_name required")
-            cid = c.execute("INSERT INTO customers(name,opening_balance,created_at) VALUES(?,0,?) RETURNING id",
-                            (body.new_customer_name.strip().title(), now())).fetchone()[0]
-        elif not customers(c, cid):
+            cid = c.execute("INSERT INTO customers(name,opening_balance,created_at,shop_id) VALUES(?,0,?,?) RETURNING id",
+                            (body.new_customer_name.strip().title(), now(), sid)).fetchone()[0]
+        elif not customers(c, sid, cid):
             raise HTTPException(404, "Customer not found")
         c.execute("INSERT INTO transactions(customer_id,type,amount,description,created_at,request_id) VALUES(?,?,?,?,?,?)",
                   (cid, body.type, body.amount, body.description, now(), body.request_id))
-        cust = customers(c, cid)[0]
+        cust = customers(c, sid, cid)[0]
         return {"customer": cust, "receipt_link": _wa(cust, _receipt_text(cust, body.type, body.amount, body.description)),
                 "say": f"Ho gaya! {cust['name']} ka total udhaar ab {_fmt(cust['balance'])} rupaye hai."}
 
 
 @app.get("/api/transactions")
-def history(customer_id: int | None = None, limit: int = 100):
+def history(customer_id: int | None = None, limit: int = 100, sid: int = Depends(auth)):
     with db() as c:
-        return tx_rows(c, "WHERE t.customer_id=?" if customer_id else "", (customer_id,) if customer_id else (), min(limit, 500))
+        return tx_rows(c, sid, "AND t.customer_id=?" if customer_id else "", (customer_id,) if customer_id else (), min(limit, 500))
 
 
 class YesNoIn(BaseModel):
@@ -389,7 +501,7 @@ class YesNoIn(BaseModel):
 
 
 @app.post("/api/yesno")
-def yesno(body: YesNoIn):
+def yesno(body: YesNoIn, sid: int = Depends(auth)):
     return {"answer": P.yes_no(body.text)}
 
 
@@ -399,21 +511,21 @@ class AliasIn(BaseModel):
 
 
 @app.post("/api/aliases", status_code=201)
-def learn_alias(body: AliasIn):
+def learn_alias(body: AliasIn, sid: int = Depends(auth)):
     """Remember that this shop's mic hears 'remix' for Ramesh."""
     key = P.loose(body.heard)
     with db() as c:
-        if not customers(c, body.customer_id):
+        if not customers(c, sid, body.customer_id):
             raise HTTPException(404, "Customer not found")
-        c.execute("DELETE FROM aliases WHERE heard=?", (key,))
-        c.execute("INSERT INTO aliases(heard, customer_id) VALUES(?,?)", (key, body.customer_id))
+        c.execute("DELETE FROM shop_aliases WHERE shop_id=? AND heard=?", (sid, key))
+        c.execute("INSERT INTO shop_aliases(shop_id, heard, customer_id) VALUES(?,?,?)", (sid, key, body.customer_id))
     return {"heard": key, "customer_id": body.customer_id}
 
 
 @app.get("/api/customers/{cid}/remind")
-def remind(cid: int):
+def remind(cid: int, sid: int = Depends(auth)):
     with db() as c:
-        cust = customers(c, cid)
+        cust = customers(c, sid, cid)
         if not cust:
             raise HTTPException(404, "Customer not found")
         return {"link": _wa(cust[0], _remind_text(cust[0]))}
@@ -429,42 +541,42 @@ def _top_dues(cs, n=3):
 
 
 @app.get("/api/shop")
-def shop_state():
+def shop_state(sid: int = Depends(auth)):
     with db() as c:
-        r = c.execute("SELECT * FROM shop_days ORDER BY id DESC LIMIT 1").fetchone()
+        r = c.execute("SELECT * FROM shop_days WHERE shop_id=? ORDER BY id DESC LIMIT 1", (sid,)).fetchone()
         return {"day": dict(r) if r else None, "open": bool(r and not r["closed_at"])}
 
 
 @app.post("/api/shop/open")
-def shop_open():
+def shop_open(sid: int = Depends(auth)):
     with db() as c:
-        last = c.execute("SELECT * FROM shop_days ORDER BY id DESC LIMIT 1").fetchone()
-        cs = customers(c)
+        last = c.execute("SELECT * FROM shop_days WHERE shop_id=? ORDER BY id DESC LIMIT 1", (sid,)).fetchone()
+        cs = customers(c, sid)
         out = _outstanding(cs)
         if last and not last["closed_at"]:
             return {"open": True, "say": f"Dukaan pehle se khuli hai. Kul baaki udhaar {_fmt(out)} rupaye hai."}
-        c.execute("INSERT INTO shop_days(opened_at, open_outstanding) VALUES(?,?)", (now(), out))
+        c.execute("INSERT INTO shop_days(opened_at, open_outstanding, shop_id) VALUES(?,?,?)", (now(), out, sid))
         say = f"Dukaan khul gayi. Kul baaki udhaar {_fmt(out)} rupaye hai, {sum(x['balance'] > 0 for x in cs)} grahakon par."
         if last and last["close_outstanding"] is not None and last["close_outstanding"] != out:
             say += f" Kal band karte waqt {_fmt(last['close_outstanding'])} tha."
         if (top := _top_dues(cs)):
             say += f" Aaj inse vasooli kar sakte hain: {top}."
-        due = c.execute("SELECT COUNT(*) FROM notes WHERE done=0 AND (due IS NULL OR due<=?)", (_today_ist().isoformat(),)).fetchone()[0]
+        due = c.execute("SELECT COUNT(*) FROM notes WHERE shop_id=? AND done=0 AND (due IS NULL OR due<=?)", (sid, _today_ist().isoformat())).fetchone()[0]
         if due:
             say += f" Aaj ke {due} kaam bhi yaad dilane hain; poochiye 'aaj kya yaad dilana hai'."
         return {"open": True, "outstanding": out, "top": top, "say": say}
 
 
 @app.post("/api/shop/close")
-def shop_close():
+def shop_close(sid: int = Depends(auth)):
     with db() as c:
-        day = c.execute("SELECT * FROM shop_days WHERE closed_at IS NULL ORDER BY id DESC LIMIT 1").fetchone()
-        cs = customers(c)
+        day = c.execute("SELECT * FROM shop_days WHERE closed_at IS NULL AND shop_id=? ORDER BY id DESC LIMIT 1", (sid,)).fetchone()
+        cs = customers(c, sid)
         out = _outstanding(cs)
         if not day:
             return {"open": False, "say": f"Dukaan aaj khuli hi nahi thi. Kul baaki udhaar {_fmt(out)} rupaye hai."}
-        s = lambda typ: c.execute("SELECT COALESCE(SUM(amount),0), COUNT(*) FROM transactions WHERE type=? AND created_at>=?",
-                                  (typ, day["opened_at"])).fetchone()
+        s = lambda typ: c.execute(f"SELECT COALESCE(SUM(amount),0), COUNT(*) FROM transactions WHERE type=? AND created_at>=? AND {MINE}",
+                                  (typ, day["opened_at"], sid)).fetchone()
         (cr, ncr), (pa, npa) = s("CREDIT"), s("PAYMENT")
         c.execute("UPDATE shop_days SET closed_at=?, close_outstanding=? WHERE id=?", (now(), out, day["id"]))
         diff = out - day["open_outstanding"]
@@ -481,7 +593,7 @@ def _today_ist():
     return datetime.now(timezone(timedelta(hours=5, minutes=30))).date()
 
 
-def _described(c, desc, cs):
+def _described(c, sid, desc, cs):
     if "amount" in desc:
         n = desc["amount"]
         near = [x for x in cs if abs(x["balance"] - n) <= max(1, 0.05 * n)]
@@ -491,7 +603,7 @@ def _described(c, desc, cs):
     day0 = datetime.combine(_today_ist(), datetime.min.time(), ist)
     lo = (day0 - timedelta(days=b)).astimezone(timezone.utc).isoformat(timespec="seconds")
     hi = (day0 - timedelta(days=a - 1)).astimezone(timezone.utc).isoformat(timespec="seconds")
-    ids = [r[0] for r in c.execute("SELECT DISTINCT customer_id FROM transactions WHERE created_at>=? AND created_at<?", (lo, hi))]
+    ids = [r[0] for r in c.execute(f"SELECT DISTINCT customer_id FROM transactions WHERE created_at>=? AND created_at<? AND {MINE}", (lo, hi, sid))]
     return [x for x in cs if x["id"] in ids]
 
 
@@ -515,7 +627,7 @@ def _when(due):
 _MONEY_NOTE = ("paise", "paisa", "payment", "udhar", "rupaye", "baki", "hisab", "vasuli", "tagada")
 
 
-def _save_note(c, d, text, matches, item=None):
+def _save_note(c, sid, d, text, matches, item=None):
     """Reminders and missed sales are saved straight away (no money moves, so no confirm step)."""
     cust = matches[0] if matches and matches[0].get("score", 1) >= 0.85 else None
     due = _due_date(text)
@@ -524,20 +636,20 @@ def _save_note(c, d, text, matches, item=None):
         item = (P.normalize(item) if item else None) or P.missed_item(text, d["name"])
         if not item:
             return d | {"status": "missing_item", "customer": cust, "say": "Kaunsa product nahi tha? Main yaad rakh sakti hoon."}
-        c.execute("INSERT INTO notes(kind,text,customer_id,item,due,created_at) VALUES('missed',?,?,?,?,?)",
-                  (text, cust and cust["id"], item, due, now()))
+        c.execute("INSERT INTO notes(kind,text,customer_id,item,due,created_at,shop_id) VALUES('missed',?,?,?,?,?,?)",
+                  (text, cust and cust["id"], item, due, now(), sid))
         say = f"Theek hai, {item.title()} ka ek missed-demand note jod diya."
         return d | {"status": "noted", "customer": cust, "say": say + (f" {when.capitalize()} yaad dila dungi." if due else "")}
-    c.execute("INSERT INTO notes(kind,text,customer_id,due,created_at) VALUES('todo',?,?,?,?)", (text, cust and cust["id"], due, now()))
+    c.execute("INSERT INTO notes(kind,text,customer_id,due,created_at,shop_id) VALUES('todo',?,?,?,?,?)", (text, cust and cust["id"], due, now(), sid))
     later = f"{when.capitalize()} reminder de dungi." if due else "Yaad rakh liya, poochne par bata dungi."
     if cust and cust["balance"] > 0 and any(w in d["normalized"] for w in _MONEY_NOTE):
         return d | {"status": "noted", "customer": cust, "say": f"Theek hai. {cust['name'].split()[0]} ka ₹{_fmt(cust['balance'])} pending hai. {later}"}
     return d | {"status": "noted", "customer": cust, "say": f"Theek hai. {later}"}
 
 
-def _missed_report(c):
+def _missed_report(c, sid):
     since = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat(timespec="seconds")
-    rows = c.execute("SELECT item, customer_id FROM notes WHERE kind='missed' AND created_at>=?", (since,)).fetchall()
+    rows = c.execute("SELECT item, customer_id FROM notes WHERE shop_id=? AND kind='missed' AND created_at>=?", (sid, since)).fetchall()
     if not rows:
         return "Is hafte koi maal ki kami note nahi hui."
     counts = {}
@@ -547,13 +659,13 @@ def _missed_report(c):
     return f"Is hafte {len(rows)} baar grahakon ne aisa maal maanga jo nahi tha: {top}. Yeh stock mangwa lijiye."
 
 
-def _forgot(c, cs):
+def _forgot(c, sid, cs):
     """What the shopkeeper should remember now: reminders due up to tomorrow, unmet demand, risky dues. Phrases, best first."""
     today = _today_ist()
     upto = (today + timedelta(days=1)).isoformat()
     out, missed = [], {}
     for r in c.execute("SELECT n.*, cu.name AS cname FROM notes n LEFT JOIN customers cu ON cu.id=n.customer_id "
-                       "WHERE n.done=0 AND (n.due IS NULL OR n.due<=?) ORDER BY n.due IS NULL, n.due, n.id LIMIT 12", (upto,)):
+                       "WHERE n.shop_id=? AND n.done=0 AND (n.due IS NULL OR n.due<=?) ORDER BY n.due IS NULL, n.due, n.id LIMIT 12", (sid, upto)):
         tag = "" if not r["due"] else " (der ho gayi)" if r["due"] < today.isoformat() else " (kal)" if r["due"] > today.isoformat() else ""
         if r["kind"] == "missed":
             missed.setdefault((r["item"] or "kuch").title(), []).append(r["cname"])
@@ -583,17 +695,17 @@ def _join(xs):
 
 
 @app.get("/api/notes")
-def list_notes():
+def list_notes(sid: int = Depends(auth)):
     with db() as c:
         rows = c.execute("SELECT n.*, cu.name AS customer_name FROM notes n LEFT JOIN customers cu ON cu.id=n.customer_id "
-                         "ORDER BY n.done, n.due IS NULL, n.due, n.id DESC LIMIT 200").fetchall()
-        return {"notes": [dict(r) for r in rows], "missed_report": _missed_report(c), "forgot": _forgot(c, customers(c))}
+                         "WHERE n.shop_id=? ORDER BY n.done, n.due IS NULL, n.due, n.id DESC LIMIT 200", (sid,)).fetchall()
+        return {"notes": [dict(r) for r in rows], "missed_report": _missed_report(c, sid), "forgot": _forgot(c, sid, customers(c, sid))}
 
 
 @app.post("/api/notes/{nid}/done")
-def note_done(nid: int):
+def note_done(nid: int, sid: int = Depends(auth)):
     with db() as c:
-        if not c.execute("SELECT 1 FROM notes WHERE id=?", (nid,)).fetchone():
+        if not c.execute("SELECT 1 FROM notes WHERE id=? AND shop_id=?", (nid, sid)).fetchone():
             raise HTTPException(404, "Note not found")
-        c.execute("UPDATE notes SET done=1 WHERE id=?", (nid,))
+        c.execute("UPDATE notes SET done=1 WHERE id=? AND shop_id=?", (nid, sid))
     return {"ok": True}

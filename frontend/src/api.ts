@@ -9,13 +9,27 @@ export type Preview = {
   entries?: { customer: Customer; intent: 'CREDIT' | 'PAYMENT'; amount: number; items: string | null; new_balance: number }[]
 }
 
+export type Shop = { id: number; name: string; owner: string | null; phone: string }
+const TOKEN = 'bk_token'
+export const auth = {
+  token: () => { try { return localStorage.getItem(TOKEN) } catch { return null } },
+  set: (t: string | null) => { try { if (t) localStorage.setItem(TOKEN, t); else localStorage.removeItem(TOKEN) } catch { /* private mode */ } },
+}
+
 async function call<T>(path: string, body?: unknown): Promise<T> {
-  const r = await fetch(`/api${path}`, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  const headers: Record<string, string> = body === undefined ? {} : { 'Content-Type': 'application/json' }
+  const t = auth.token()
+  if (t) headers.Authorization = `Bearer ${t}`
+  const r = await fetch(`/api${path}`, body === undefined ? { headers } : { method: 'POST', headers, body: JSON.stringify(body) })
+  if (r.status === 401 && t && !path.startsWith('/auth/')) { auth.set(null); location.reload() } // session expired: back to login
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail?.toString() || `Server error ${r.status}`)
   return r.json()
 }
 
 export const api = {
+  signup: (b: { shop_name: string; owner?: string; phone: string; pin: string; demo?: boolean }) => call<{ token: string; shop: Shop }>('/auth/signup', b),
+  login: (phone: string, pin: string) => call<{ token: string; shop: Shop }>('/auth/login', { phone, pin }),
+  me: () => call<Shop>('/auth/me'),
   dashboard: () => call<Dashboard>('/dashboard'),
   customers: (q = '') => call<Customer[]>(`/customers${q ? `?q=${encodeURIComponent(q)}` : ''}`),
   customer: (id: number) => call<Customer & { transactions: Tx[] }>(`/customers/${id}`),

@@ -4,6 +4,8 @@ from fastapi.testclient import TestClient
 import parser as P, main
 
 c = TestClient(main.app)
+c.headers["Authorization"] = "Bearer " + c.post("/api/auth/signup", json={"shop_name": "Test", "phone": "9000000001", "pin": "1234", "demo": True}).json()["token"]
+RAMESH = next(x["id"] for x in c.get("/api/customers").json() if x["name"] == "Ramesh Kumar")
 
 def test_parser():
     d = P.detect("Ramesh ko 250 rupaye ka samaan udhaar diya")
@@ -44,6 +46,23 @@ def test_edges():
     assert p("namaste") == "unclear"
     c.post("/api/customers", json={"name": "Ramesh Verma"})
     assert p("Ramesh ko 10 udhaar") == "ambiguous"
-    assert c.post("/api/transactions", json={"customer_id": 1, "type": "CREDIT", "amount": -5}).status_code == 422
+    assert c.post("/api/transactions", json={"customer_id": RAMESH, "type": "CREDIT", "amount": -5}).status_code == 422
     n = c.post("/api/transactions", json={"new_customer_name": "kamla", "type": "CREDIT", "amount": 90}).json()
     assert n["customer"]["name"] == "Kamla" and n["customer"]["balance"] == 90
+
+
+def test_auth_and_isolation():
+    a = TestClient(main.app)
+    assert a.get("/api/customers").status_code == 401
+    assert a.get("/api/customers", headers={"Authorization": "Bearer junk"}).status_code == 401
+    assert a.post("/api/auth/signup", json={"shop_name": "X", "phone": "9000000001", "pin": "1234"}).status_code == 409
+    assert a.post("/api/auth/login", json={"phone": "+91 90000 00001", "pin": "1234"}).status_code == 200
+    t = a.post("/api/auth/signup", json={"shop_name": "Other", "phone": "9000000009", "pin": "5678"}).json()["token"]
+    a.headers["Authorization"] = "Bearer " + t
+    assert a.get("/api/customers").json() == [] and a.get("/api/transactions").json() == []
+    assert a.get(f"/api/customers/{RAMESH}").status_code == 404  # other shop's customer
+    assert a.post("/api/transactions", json={"customer_id": RAMESH, "type": "CREDIT", "amount": 5}).status_code == 404
+    assert a.get("/api/dashboard").json()["total_outstanding"] == 0
+    for _ in range(5):
+        assert a.post("/api/auth/login", json={"phone": "9000000009", "pin": "0000"}).status_code == 401
+    assert a.post("/api/auth/login", json={"phone": "9000000009", "pin": "5678"}).status_code == 429  # locked after 5 wrong
