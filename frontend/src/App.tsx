@@ -150,7 +150,10 @@ function Ledger({ shop: me, logout, lang, setLang, autoOpen }: { shop: Shop | nu
     setShopBusy(false)
   }
   const closed = shopOpen === false
-  const opening = shopOpen === null // still loading / opening: shutter stays down, says it is opening
+  const opening = autoOpen && shopOpen === null // only on fresh login: shutter starts down and rolls up
+  // reload: snap to the saved state with no animation; animate only after the first state is shown
+  const [animate, setAnimate] = useState(autoOpen)
+  useEffect(() => { if (shopOpen !== null && !animate) requestAnimationFrame(() => setAnimate(true)) }, [shopOpen, animate])
   const [, title, eyebrow] = NAV.find((n) => n[0] === page)!
   const today = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }).toUpperCase()
   const openCust = (id: number) => { setPage('customers'); setOpenCustomer(id) }
@@ -209,7 +212,7 @@ function Ledger({ shop: me, logout, lang, setLang, autoOpen }: { shop: Shop | nu
 
       {/* Closed shop = rolling shutter: rolls down on close, rolls up (bottom to top) on open */}
       <div aria-hidden={!closed && !opening} inert={!closed && !opening}
-        className={`shutter fixed inset-0 z-30 flex flex-col px-6 py-8 text-white transition-transform duration-[1400ms] ease-[cubic-bezier(0.65,0,0.35,1)] md:px-12 ${closed || opening ? 'translate-y-0' : 'pointer-events-none -translate-y-full'}`}>
+        className={`shutter fixed inset-0 z-30 flex flex-col px-6 py-8 text-white md:px-12 ${animate ? 'transition-transform duration-[1400ms] ease-[cubic-bezier(0.65,0,0.35,1)]' : ''} ${closed || opening ? 'translate-y-0' : 'pointer-events-none -translate-y-full'}`}>
         <span className="shutter-bar" aria-hidden />
         <Logo className="text-2xl" light />
         <div className="flex max-w-[760px] flex-1 flex-col items-start justify-center gap-6 self-start rounded-xl bg-navy/90 p-6 md:my-auto md:max-h-fit md:p-10">
