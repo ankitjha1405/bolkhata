@@ -480,6 +480,9 @@ def _llm(text: str, names: list[str], recent: str | None = None) -> dict | None:
         return None
     system = ("You read one spoken sentence from an Indian kirana shopkeeper (Hindi, Hinglish or English; Hindi may be in Devanagari, "
               "English words may be written in Devanagari) and extract the udhaar ledger entry. Speech-to-text may mishear names. "
+              "Owes / will pay later / hasn't paid / baad mein dega / paise lene hain / udhaar likh lo = CREDIT (amount null if not said). "
+              "Paid / de diye / jama / udhaar hata do = PAYMENT. Asking or stating what is due (kitna baaki, ka udhar, 500 baaki hai) = QUERY_CUSTOMER. "
+              "REMIND only when asked to send a reminder, message or call. "
               f"Known customers: {', '.join(names[:200]) or 'none'}." + (f" The shopkeeper was just talking about {recent}; 'usko/uska/he' means them." if recent else ""))
     req = urllib.request.Request("https://openrouter.ai/api/v1/chat/completions", headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
                                  data=json.dumps({"model": os.getenv("BOLKHATA_LLM_MODEL", "anthropic/claude-haiku-5.5"), "max_tokens": 200,
@@ -515,6 +518,8 @@ def _preview(body: PreviewIn, sid: int):
             _split(d)
         if not body.customer_id and not desc and "cash_part" not in d and (d["intent"] == "UNKNOWN" or _mixed(d) or (d["intent"] in ("CREDIT", "PAYMENT") and
                 (d["amount"] is None or (not d["name"] and not body.last_customer_id)))) and (g := _llm(text, [x["name"] for x in cs], next((x["name"] for x in cs if x["id"] == body.last_customer_id), None))):
+            if d["intent"] != "UNKNOWN" and not _mixed(d):  # rules knew the kind of entry, only a name/amount was missing: Claude fills gaps, doesn't overrule
+                g = {"intent": d["intent"], "name": d["name"] or g["name"], "amount": d["amount"] if d["amount"] is not None else g["amount"]}
             d |= g | {"normalized": P.normalize(f"{g['name'] or ''} {g['amount'] or ''}"), "llm": True}  # rules got stuck: Claude read it; confirm step still guards
         if desc:  # "jiska 500 baaki hai" / "kal jo aaye the": find who from the ledger
             found = _described(c, sid, desc, cs)

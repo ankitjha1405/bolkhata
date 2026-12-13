@@ -71,7 +71,7 @@ YES = _words(["haan", "han", "ha", "ji", "yes", "theek", "sahi", "kar do", "jod 
 NO = _words(["nahi", "nahin", "nai", "na", "no", "cancel", "mat", "galat", "ruko", "radd"])
 _STOP = set(_words(["ko", "ne", "se", "ka", "ki", "ke", "pe", "par", "ji", "bhai", "rupaye", "rupay", "rupee", "rupees", "rs", "ru",
                     "aaj", "maine", "mujhe", "mera", "meri", "naam", "sabka", "sab", "aur", "abhi", "kal",
-                    "account", "khaate", "me", "mein", "main", "mai", "karo", "kar", "do", "dijiye", "please", "plz", "wala", "wale", "dukan", "dukaan", "shop", "to", "for", "from", "of", "in", "the", "a", "rs", "rupees", "what", "is", "how", "much", "does", "do", "did", "has", "have", "my", "on", "by", "with", "it", "this", "please", "him", "her", "and", "remind", "reminder", "whatsapp", "call", "phone", "message", "send"]))
+                    "account", "khaate", "me", "mein", "main", "mai", "karo", "kar", "do", "dijiye", "please", "plz", "wala", "wale", "dukan", "dukaan", "shop", "to", "for", "from", "of", "in", "the", "a", "rs", "rupees", "what", "is", "how", "much", "does", "do", "did", "has", "have", "my", "on", "by", "with", "it", "this", "please", "him", "her", "and", "remind", "reminder", "whatsapp", "call", "phone", "message", "send", "put", "record", "under", "this", "sale", "goods", "money", "shop", "yet", "later", "pending", "dues", "pay"]))
 _DESCRIBE = set(_words(["woh", "wo", "vo", "jo", "jiska", "jinka", "jiske", "jinke", "jisko", "wala", "wali", "wale", "aaye", "aayi",
                          "aaya", "the", "thi", "tha", "pichle", "hafte", "kal", "parso", "subah", "shaam", "uncle", "aunty", "customer", "grahak"]))
 PRONOUNS = set(_words(["uske", "usko", "uska", "uski", "unke", "unko", "unka", "iske", "isko", "iska", "wahi", "usi", "unhi", "same"]))
@@ -102,11 +102,15 @@ _EN = {"pement": "payment", "pemant": "payment", "kredit": "credit", "kredita": 
        "rimaind": "remind", "rimaindar": "reminder", "vhatsaep": "whatsapp", "vhatsep": "whatsapp", "vatsap": "whatsapp", "vhatsap": "whatsapp",
        "tuk": "took", "gev": "gave", "risivd": "received", "kastamar": "customer", "plij": "please", "tudae": "today", "tude": "today", "ves": "yes", "yas": "yes"}
 # everyday ways of saying udhaar / paid, mapped onto words the intent lists already know
-_PHRASE = [("baad mein (dega|degi|denge|dunga|dungi|de dega|de degi|de denge|dene ka)", "udhaar"),
+_PHRASE = [(r"(paise|paisa|payment|pement) nahi (diye|diya|di|de|ki|kiya|kari)", "udhaar"), (r"abhi nahi (diye|diya|di|de)", "udhaar"),
+           (r"baad mein (dene|dena|lene|lena|dega|degi|denge) (hain|hai|ko kaha|ko bola)", "udhaar"), (r"(paise|paisa) (lene|lena) (hain|hai)", "udhaar"),
+           (r"(se )?baad mein (lena|lene) hai", "udhaar"), (r"did ?n t pay( yet)?|has ?n t paid( yet)?|not paid( yet)?|will pay later|pay later|pending (payment|dues)|credit sale|on credit", "udhaar"),
+           (r"(udhar |udhari )?(hata do|hata de|hatao|kam kar do|kam kar de|kam karo|maaf kar do|minus kar do|minus karo)", "jama"),
+           ("baad mein (dega|degi|denge|dunga|dungi|de dega|de degi|de denge|dene ka)", "udhaar"),
            ("(likh lo|likh do|likh dena|note kar lo|note karo|chadha do|charha do|khate mein daal do|account mein daal do)", "likh"),
            ("(pending|due|baki rakha|baki rakho|baki hai uska|kal dega|kal degi|kal denge)", "udhaar"),
            ("(return kiya|return kiye|return kar diya|wapas kiya|wapas kiye|de gaya|de gayi|de gaye|chuka diya|clear kar diya|clear kiya)", "jama"),
-           ("(gave|returned|cleared|settled)", "paid"), ("(took|bought|owes|on credit)", "credit")]
+           ("(gave|returned|cleared|settled)", "paid"), ("(took|bought|owes)", "credit")]
 
 
 def _has(t: str, words) -> bool:
@@ -134,7 +138,7 @@ def _runs(t: str):
             nxt = ws[j + 1] if j + 1 < len(ws) else ""
             if started and w[0].isdigit() and ws[j - 1][0].isdigit():
                 break  # "2000 2000": two written numbers are two amounts, never a sum
-            if w == "do" and not (nxt in _MULT or (_num(nxt) or 0) >= 10):
+            if w == "do" and not (nxt in _MULT or (_num(nxt) or 0) >= 10 and not nxt[:1].isdigit()):
                 n = None  # "de do" / "likh do", not the number two
             if w in ("so", "k") and not started:
                 m = None
@@ -212,6 +216,11 @@ _FILLER = set(_words(["diya", "diye", "di", "de", "do", "dena", "kiya", "kiye", 
                       "liya", "liye", "lie", "le", "mein", "me", "aur", "bhi", "wala", "wali", "rupaye", "rupay", "rs", "abhi", "aaj"]))
 
 
+ACTION_WORDS = _words(["likh", "likho", "likh lo", "likh do", "likh de", "likh lena", "chadha", "chadha do", "chadha de", "chadhao", "daal do", "daal de", "dal do", "dal de",
+                       "jod do", "jod de", "add kar", "add karo", "add this", "note kar", "note karo", "udhari kar", "uthaya", "chadh gaya", "chadh gayi", "chadha diya", "pakda diya", "karwaya", "kar li"])
+VIEW_WORDS = _words(["dikhao", "dikha do", "dikhana", "khata kholo", "khata khol do", "show", "open khata"])
+
+
 def _core(t: str) -> dict:
     amount, name = parse_amount(t), parse_name(t)
     if _has(t, OPEN_WORDS):
@@ -224,6 +233,12 @@ def _core(t: str) -> dict:
         intent = "QUERY_TODAY"
     elif _has(t, ITEMS_WORDS) and name:
         intent = "QUERY_ITEMS"
+    elif _has(t, VIEW_WORDS) and name:
+        intent = "QUERY_CUSTOMER"  # "Rahul ka khata dikhao": detect() marks view=True, the app opens the khata
+    elif _has(t, ACTION_WORDS) and not _has(t, PAYMENT_WORDS) and not _has(t, _words(["kitna", "kitne", "how much", "kya"])):
+        intent = "CREDIT"  # a command ("likh lo", "chadha do") is an entry, even before the amount is said
+    elif re.search(r"\b(baki|udhar|bacha|pending) hai\b", t) and not re.search(r"\b(liya|liye|le|diya|diye|de|di)\b", t):
+        intent = "QUERY_CUSTOMER" if name else "QUERY_TOTAL"  # "Rahul ka 500 baaki hai" states/checks dues, not a new entry
     elif _has(t, QUERY_WORDS) and amount is None:
         intent = "QUERY_CUSTOMER" if name else "QUERY_TOTAL"
     elif _has(t, PAYMENT_WORDS):
@@ -263,7 +278,7 @@ def detect(text: str) -> dict:
     else:
         t_items = t
     it = items(t_items, d["name"]) if d["intent"] in ("CREDIT", "PAYMENT") else None
-    return d | {"items": it, "normalized": t, "pronoun": any(w in PRONOUNS for w in t.split())}
+    return d | {"items": it, "normalized": t, "pronoun": any(w in PRONOUNS for w in t.split()), "view": _has(t, VIEW_WORDS)}
 
 
 def split_entries(text: str) -> list[str]:

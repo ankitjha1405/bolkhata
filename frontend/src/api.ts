@@ -3,6 +3,7 @@ export type Tx = { id: number; customer_id: number; customer_name: string; type:
 export type Dashboard = { today_cash_sales?: number; today_credit: number; today_payments: number; total_outstanding: number; customer_count: number; recent: Tx[] }
 export type Preview = {
   lang?: 'en' | 'hinglish'
+  view?: boolean // 'Rahul ka khata dikhao': open that khata
   status: 'confirm' | 'new_customer' | 'ambiguous' | 'missing_amount' | 'missing_customer' | 'invalid_amount' | 'unclear' | 'unknown_customer' | 'answer' | 'multi' | 'remind' | 'remind_all' | 'missing_intent' | 'shop' | 'noted'
   intent: string; name: string | null; amount: number | null; say: string; heard: string; items?: string | null
   customer?: Customer; matches?: Customer[]; new_balance?: number; duplicate?: boolean; risk?: string | null; link?: string; action?: 'open' | 'close'

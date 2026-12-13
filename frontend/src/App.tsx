@@ -541,7 +541,7 @@ function Assistant({ lang, onSaved, openCustomer, setShopOpen, startTick = 0 }: 
       case 'missing_amount': { const a = await ask(); if (session.current === id) return handle(`${text} ${a}`, id, customerId) ; return }
       case 'missing_customer': { const a = await ask(); if (session.current === id) return handle(lang === 'en' ? `${a} ${text}` : `${a} ko ${text}`, id) ; return }
       case 'unclear': case 'invalid_amount': { const a = await ask(); if (session.current === id) return handle(a, id) ; return }
-      default: if (p.customer && p.status === 'answer') setSaved(p.customer)
+      default: if (p.customer && p.status === 'answer') { if (p.view) openCustomer(p.customer.id); else setSaved(p.customer) }
     }
     if (session.current !== id) return
     if (barged.current) { const b = barged.current; barged.current = ''; if (ownerSaid(b)) return handle(b, id) }

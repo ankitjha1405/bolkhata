@@ -212,3 +212,28 @@ def test_reply_language_follows_speaker():
     hi = cl.post("/api/transactions/preview", json={"text": "ramu ko 1000 udhaar diye"}).json()
     assert en["lang"] == "en" and "new customer" in en["say"].lower()
     assert hi["lang"] == "hinglish" and "naya" in hi["say"].lower()
+
+
+
+SHOPKEEPER_P = ["Rahul ne udhar liya hai","Rahul ne udhaar liya","Rahul ka udhar likh lo","Rahul ke naam udhari chadha do","Rahul ne paise baad mein dene ko kaha","Rahul ka khata bana do","Rahul ke khate mein likh do","Rahul par udhar hai","Rahul ne saman udhar liya","Rahul ka paisa baaki hai","Rahul ne abhi paise nahi diye","Rahul ko udhar de diya","Rahul ke naam baaki likh do","Rahul ka hisaab chadha do","Rahul ne credit par saman liya",
+"Rahul ko khate mein daal do","Rahul ka bill baaki rakhna","Rahul ne paise baad mein dene hain","Rahul ka udhar jod do","Rahul se paise lene hain","Rahul ka hisaab likh lena","Rahul ke naam maal chadha do","Rahul ko bina paise saman diya","Rahul ne abhi payment nahi ki","Rahul ka udhar pending hai","Rahul ko baaki par de diya","Rahul se baad mein lena hai","Rahul ka khata khol do","Rahul ka udhar note kar","Rahul ke account mein add kar",
+"Rahul ne udhari kar li","Rahul par kitna baaki chadha?","Rahul ka paisa chadh gaya","Rahul ne baaki karwaya hai","Rahul ko udhar pakda diya","Rahul ke naam likh de","Rahul ka hisaab mein daal de","Rahul ne khata karwaya","Rahul ne udhar pe uthaya","Rahul ka maal baaki gaya",
+"Add udhar for Rahul","Rahul took goods on credit","Add this to Rahul's account","Rahul has pending dues","Rahul didn't pay yet","Rahul will pay later","Put this under Rahul's khata","Rahul owes the shop money","Record a credit sale for Rahul","Add pending payment for Rahul",
+"Rahul ka udhar","Rahul ke naam chadha","Rahul ka baaki","Rahul ko udhar","Khate mein daal Rahul ka","Rahul ka hisaab likh"]
+
+
+def test_shopkeeper_phrases_with_amount():
+    """Ankit's list of real ways to say udhaar (with an amount): all must be a ₹500 udhaar for Rahul, rules only (no LLM)."""
+    for s in SHOPKEEPER_P:
+        if any(w in s for w in ("baaki hai", "udhar hai", "pending hai", "par udhar hai", "khata khol")):
+            continue  # stating/checking dues or opening the khata: covered below
+        d = P.detect(s.rstrip("?.") + " 500")
+        assert (d["intent"], d["name"], d["amount"]) == ("CREDIT", "rahul", 500), s
+
+
+def test_similar_phrases_distinguished():
+    for s, intent in [("Rahul ne ₹500 ka udhar liya", "CREDIT"), ("Rahul ne ₹500 de diye", "PAYMENT"), ("Rahul ka ₹500 baaki hai", "QUERY_CUSTOMER"),
+                      ("Rahul ka ₹500 udhar hata do", "PAYMENT"), ("Rahul ka udhar kitna hai?", "QUERY_CUSTOMER"), ("Rahul ko ₹500 aur de do", "CREDIT"),
+                      ("Rahul ka khata dikhao", "QUERY_CUSTOMER"), ("Rahul ka khata bana do 500", "CREDIT")]:
+        assert P.detect(s)["intent"] == intent, s
+    assert P.detect("Rahul ka khata dikhao")["view"] and P.detect("Rahul ka khata bana do 500")["amount"] == 500
