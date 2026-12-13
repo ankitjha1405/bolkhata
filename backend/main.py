@@ -852,7 +852,7 @@ def tts(body: TtsIn, sid: int = Depends(auth)):
     if os.getenv("CLOUD_VOICE") == "off":  # keys kept but paused to save credits; delete the var (or set "on") for the demo
         raise HTTPException(503, "tts off")
     if key := os.getenv("ELEVENLABS_API_KEY"):
-        voice = os.getenv("ELEVENLABS_VOICE_ID", "21m00Tcm4TlvDq8ikWAM")
+        voice = os.getenv("ELEVENLABS_VOICE_ID", "EXAVITQu4vr4xnSDxMaL")  # Sarah: a premade voice, allowed on the free plan
         req = urllib.request.Request(f"https://api.elevenlabs.io/v1/text-to-speech/{voice}?output_format=mp3_44100_64", method="POST",
             headers={"xi-api-key": key, "Content-Type": "application/json", "Accept": "audio/mpeg", "User-Agent": "bolkhata"},
             data=json.dumps({"text": body.text, "model_id": os.getenv("ELEVENLABS_MODEL", "eleven_flash_v2_5"),
