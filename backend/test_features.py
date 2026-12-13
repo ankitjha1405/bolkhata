@@ -304,3 +304,12 @@ def test_switch_customer_on_card():
     assert cl.post("/api/yesno", json={"text": "nahi mat karo", "old": "Ramu"}).json() == {"answer": "no", "switch": None}
     p = cl.post("/api/transactions/preview", json={"text": "रामू ने 2 मैगी ली", "customer_name": "Ankit"}).json()
     assert p["status"] == "confirm" and p["customer"]["id"] == ankit["id"] and p["amount"] == 28, p
+
+
+def test_items_from_bolo():
+    cl = TestClient(main.app)
+    cl.headers["Authorization"] = "Bearer " + su(cl, {"shop_name": "B", "phone": "9000000101", "pin": "1234"}).json()["token"]
+    p = cl.post("/api/transactions/preview", json={"text": "saaman mein badam 900 rupaye kilo jodo"}).json()
+    assert p["status"] == "answer" and "Badam" in p["say"], p
+    assert cl.post("/api/transactions/preview", json={"text": "maggi ka daam 15 kar do"}).json()["status"] == "answer"
+    assert cl.post("/api/transactions/preview", json={"text": "Ramu ne 2 maggi aur 1 kilo badam liya"}).json()["amount"] == 30 + 900

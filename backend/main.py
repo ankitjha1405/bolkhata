@@ -467,32 +467,41 @@ def add_item(body: ItemIn, sid: int = Depends(auth)):
 @app.post("/api/inventory/say")
 def say_items(body: YesNoIn, sid: int = Depends(auth)):
     """Spoken price list: 'badam 900 rupaye kilo, dettol 50, 1 kilo kaju 1000' -> add new items / update prices of existing ones."""
-    done = []
     with db() as c:
-        inv = _inv(c, sid)
-        have = {P.normalize(i["name"]): i for i in inv} | {P.normalize(a): i for i in inv for a in (i["aliases"] or "").split(",") if a.strip()}
-        for raw in P.split_entries(body.text):
-            part = P.normalize(raw)
-            ws, runs = part.split(), P._runs(part)
-            if not runs:
-                continue
-            unit = next((u for w, u in [("kilo", "kg"), ("kg", "kg"), ("litre", "litre"), ("liter", "litre"), ("ltr", "litre"), ("packet", "packet"),
-                                         ("dozen", "dozen"), ("darjan", "dozen")] if w in ws), None)
-            qty, price = (runs[0][0], runs[-1][0]) if len(runs) > 1 else (1, runs[0][0])  # "2 kilo chawal 120" = 60 per kg
-            used = {i for r in runs for i in range(r[1], r[2])}
-            skip = set(P._words(["rupaye", "rupay", "rs", "ka", "ki", "ke", "per", "daam", "price", "rate", "hai", "kar", "do", "karo", "add", "jodo", "naya", "item"])) | P._UNITS
-            name = " ".join(w for i, w in enumerate(ws) if i not in used and w not in skip and w.isalpha())
-            if not name or price <= 0:
-                continue
-            orig = {P.normalize(w): w for w in re.findall(r"[A-Za-z]+", body.text)}
-            name = " ".join(orig.get(w, w) for w in name.split()).title()
-            per = round(price / qty, 2) if qty else price
-            if (it := have.get(P.normalize(name))):
-                c.execute("UPDATE inventory SET price=?, unit=? WHERE id=? AND shop_id=?", (per, unit or it["unit"], it["id"], sid))
-                done.append({"name": it["name"], "price": per, "unit": unit or it["unit"], "updated": True})
-            else:
-                c.execute("INSERT INTO inventory(shop_id,name,unit,price,created_at) VALUES(?,?,?,?,?)", (sid, name, unit or "pc", per, now()))
-                done.append({"name": name, "price": per, "unit": unit or "pc", "updated": False})
+        return _say_items(c, sid, body.text)
+
+
+ITEM_ADD = P._words(["saman list", "saaman list", "saman mein", "saaman mein", "saman me", "list mein jodo", "list mein add", "list me add", "daam", "rate",
+                     "price", "add item", "naya saman", "naya saaman", "inventory", "item list"])
+
+
+def _say_items(c, sid, text):
+    done = []
+    inv = _inv(c, sid)
+    have = {P.normalize(i["name"]): i for i in inv} | {P.normalize(a): i for i in inv for a in (i["aliases"] or "").split(",") if a.strip()}
+    for raw in P.split_entries(text):
+        part = P.normalize(raw)
+        ws, runs = part.split(), P._runs(part)
+        if not runs:
+            continue
+        unit = next((u for w, u in [("kilo", "kg"), ("kg", "kg"), ("litre", "litre"), ("liter", "litre"), ("ltr", "litre"), ("packet", "packet"),
+                                     ("dozen", "dozen"), ("darjan", "dozen")] if w in ws), None)
+        qty, price = (runs[0][0], runs[-1][0]) if len(runs) > 1 else (1, runs[0][0])  # "2 kilo chawal 120" = 60 per kg
+        used = {i for r in runs for i in range(r[1], r[2])}
+        skip = set(P._words(["rupaye", "rupay", "rs", "ka", "ki", "ke", "per", "daam", "price", "rate", "hai", "kar", "do", "karo", "add", "jodo", "naya", "item",
+                             "saman", "saaman", "list", "mein", "me", "inventory", "dal", "daalo", "likho", "set", "rakho", "badlo", "change"])) | P._UNITS
+        name = " ".join(w for i, w in enumerate(ws) if i not in used and w not in skip and w.isalpha())
+        if not name or price <= 0:
+            continue
+        orig = {P.normalize(w): w for w in re.findall(r"[A-Za-z]+", text)}
+        name = " ".join(orig.get(w, w) for w in name.split()).title()
+        per = round(price / qty, 2) if qty else price
+        if (it := have.get(P.normalize(name))):
+            c.execute("UPDATE inventory SET price=?, unit=? WHERE id=? AND shop_id=?", (per, unit or it["unit"], it["id"], sid))
+            done.append({"name": it["name"], "price": per, "unit": unit or it["unit"], "updated": True})
+        else:
+            c.execute("INSERT INTO inventory(shop_id,name,unit,price,created_at) VALUES(?,?,?,?,?)", (sid, name, unit or "pc", per, now()))
+            done.append({"name": name, "price": per, "unit": unit or "pc", "updated": False})
     say = ", ".join(f"{x['name']} ₹{_fmt(x['price'])}{'' if x['unit'] == 'pc' else '/' + x['unit']}" for x in done)
     return {"items": done, "say": T(f"Jod diya: {say}.", f"Added: {say}.") if done else T("Samajh nahi aaya. Aise boliye: badam 900 rupaye kilo.", "I didn't get that. Say it like: almonds 900 rupees a kilo.")}
 
@@ -676,6 +685,10 @@ def _preview(body: PreviewIn, sid: int):
         cs = customers(c, sid)
         text = P.best_guess([body.text, *[a[:500] for a in body.alternatives]], cs)
         rest, desc = P.describe(text) if not body.customer_id else (text, None)
+        if P._has(P.normalize(text), ITEM_ADD) and not body.customer_id:  # "saaman mein badam 900 rupaye kilo jodo" / "maggi ka daam 15 kar do"
+            r = _say_items(c, sid, text)
+            if r["items"]:
+                return {"status": "answer", "intent": "ITEMS", "name": None, "amount": None, "heard": text, "say": r["say"]}
         d = P.detect(rest) | {"heard": text}
         if body.customer_name:
             d["name"], d["pronoun"] = P.normalize(body.customer_name), False
