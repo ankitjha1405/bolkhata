@@ -28,7 +28,8 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
 }
 
 export const api = {
-  signup: (b: { shop_name: string; owner?: string; phone: string; pin: string; demo?: boolean }) => call<{ token: string; shop: Shop }>('/auth/signup', b),
+  otp: (email: string) => call<{ sent: boolean; dev_code?: string }>('/auth/otp', { email }),
+  signup: (b: { shop_name: string; owner?: string; phone: string; pin: string; email: string; otp: string; demo?: boolean }) => call<{ token: string; shop: Shop }>('/auth/signup', b),
   login: (phone: string, pin: string) => call<{ token: string; shop: Shop }>('/auth/login', { phone, pin }),
   me: () => call<Shop>('/auth/me'),
   dashboard: () => call<Dashboard>('/dashboard'),

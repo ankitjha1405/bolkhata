@@ -1,9 +1,10 @@
-import base64, contextvars, hashlib, hmac, os, secrets, sqlite3, time, uuid
+import base64, contextvars, hashlib, hmac, json, os, secrets, sqlite3, time, urllib.request, uuid
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 import parser as P
+import re
 
 # shortcut: on Vercel with no Postgres, SQLite in /tmp resets on cold start; set DATABASE_URL (Neon) for real persistence
 DB = os.getenv("DATABASE_PATH", "/tmp/bolkhata.db" if os.getenv("VERCEL") else "bolkhata.db")
@@ -76,6 +77,8 @@ def init():
         c.executescript("""
         CREATE TABLE IF NOT EXISTS shops(id INTEGER PRIMARY KEY, name TEXT NOT NULL, owner TEXT, phone TEXT NOT NULL UNIQUE,
           pin_hash TEXT NOT NULL, failed INTEGER NOT NULL DEFAULT 0, locked_until REAL NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS email_otps(email TEXT PRIMARY KEY, code_hash TEXT NOT NULL, expires REAL NOT NULL,
+          tries INTEGER NOT NULL DEFAULT 0, sent_at REAL NOT NULL);
         CREATE TABLE IF NOT EXISTS app_secret(id INTEGER PRIMARY KEY, value TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS customers(id INTEGER PRIMARY KEY, name TEXT NOT NULL, phone TEXT,
           opening_balance REAL NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
@@ -91,7 +94,7 @@ def init():
         """)
         # columns added after launch; rows from before login stay hidden (shop_id NULL)
         added = [(t, "shop_id", "INTEGER REFERENCES shops(id)") for t in ("customers", "shop_days", "notes")]
-        added += [("customers", "title", "TEXT"), ("customers", "relation", "TEXT")]
+        added += [("customers", "title", "TEXT"), ("customers", "relation", "TEXT"), ("shops", "email", "TEXT")]
         for t, col, typ in added:
             if PG_URL:
                 c.execute(f"ALTER TABLE {t} ADD COLUMN IF NOT EXISTS {col} {typ}")
@@ -182,6 +185,8 @@ class SignupIn(BaseModel):
     owner: str | None = Field(None, max_length=80)
     phone: str = Field(max_length=20)
     pin: str = Field(pattern=r"^\d{4,6}$")
+    email: str = Field(max_length=120)
+    otp: str = Field(max_length=6)
     demo: bool = False  # fill with sample customers to try the app
 
 
@@ -194,14 +199,89 @@ def _shop_out(r):
     return {"id": r["id"], "name": r["name"], "owner": r["owner"], "phone": r["phone"]}
 
 
+# ---- email OTP: verify the email once, at signup ----
+OTP_TTL, OTP_TRIES, OTP_GAP = 10 * 60, 5, 60
+EMAIL_FROM = os.getenv("EMAIL_FROM", "BolKhata <otp@bolkhata.ankitjha1405.tech>")
+
+
+def _email(e):
+    e = e.strip().lower()
+    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[a-z]{2,}", e):
+        raise HTTPException(422, T("Sahi email daaliye", "Enter a valid email"))
+    return e
+
+
+def _otp_hash(email, code):
+    return hmac.new(SECRET, f"otp.{email}.{code}".encode(), hashlib.sha256).hexdigest()
+
+
+def _send_email(to, code):
+    key = os.getenv("RESEND_API_KEY")
+    if not key:
+        return False
+    req = urllib.request.Request("https://api.resend.com/emails", method="POST",
+        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json", "User-Agent": "bolkhata"},
+        data=json.dumps({"from": EMAIL_FROM, "to": [to], "subject": f"BolKhata code: {code}",
+                         "text": f"Aapka BolKhata verification code: {code}\nYour BolKhata verification code: {code}\n\n10 minute tak valid. Kisi ko na batayein."}).encode())
+    try:
+        urllib.request.urlopen(req, timeout=10).read()
+    except Exception as ex:
+        print("email send failed:", getattr(ex, "read", lambda: ex)())
+        raise HTTPException(502, T("Email nahi gaya. Thodi der baad try karein.", "Could not send the email. Try again shortly."))
+    return True
+
+
+class OtpIn(BaseModel):
+    email: str = Field(max_length=120)
+
+
+@app.post("/api/auth/otp")
+def send_otp(body: OtpIn):
+    email = _email(body.email)
+    code = f"{secrets.randbelow(10**6):06d}"
+    with db() as c:
+        if c.execute("SELECT 1 FROM shops WHERE email=?", (email,)).fetchone():
+            raise HTTPException(409, T("Is email se khata pehle se hai.", "An account with this email already exists."))
+        r = c.execute("SELECT sent_at FROM email_otps WHERE email=?", (email,)).fetchone()
+        if r and time.time() - r["sent_at"] < OTP_GAP:
+            raise HTTPException(429, T("1 minute baad dobara bhejein.", "Wait a minute before resending."))
+        c.execute("DELETE FROM email_otps WHERE email=?", (email,))
+        c.execute("INSERT INTO email_otps(email,code_hash,expires,sent_at) VALUES(?,?,?,?)",
+                  (email, _otp_hash(email, code), time.time() + OTP_TTL, time.time()))
+    if _send_email(email, code):
+        return {"sent": True}
+    if os.getenv("VERCEL"):  # never leak the code in production
+        raise HTTPException(503, T("Email abhi band hai.", "Email is not configured."))
+    return {"sent": False, "dev_code": code}  # local/dev without RESEND_API_KEY
+
+
+def _check_otp(c, email, code):
+    r = c.execute("SELECT * FROM email_otps WHERE email=?", (email,)).fetchone()
+    bad = T("OTP galat ya purana hai. Naya OTP mangaiye.", "Wrong or expired code. Request a new one.")
+    if not r or r["expires"] < time.time() or r["tries"] >= OTP_TRIES:
+        raise HTTPException(400, bad)
+    if not hmac.compare_digest(_otp_hash(email, code.strip()), r["code_hash"]):
+        return r["tries"] + 1
+    c.execute("DELETE FROM email_otps WHERE email=?", (email,))
+    return 0
+
+
 @app.post("/api/auth/signup", status_code=201)
 def signup(body: SignupIn):
-    phone = _phone(body.phone)
+    phone, email = _phone(body.phone), _email(body.email)
     with db() as c:
         if c.execute("SELECT 1 FROM shops WHERE phone=?", (phone,)).fetchone():
             raise HTTPException(409, T("Is number se khata pehle se hai. Login karein.", "An account with this number already exists. Please log in."))
-        sid = c.execute("INSERT INTO shops(name,owner,phone,pin_hash,created_at) VALUES(?,?,?,?,?) RETURNING id",
-                        (body.shop_name.strip(), (body.owner or "").strip() or None, phone, _hash_pin(body.pin), now())).fetchone()[0]
+        if c.execute("SELECT 1 FROM shops WHERE email=?", (email,)).fetchone():
+            raise HTTPException(409, T("Is email se khata pehle se hai.", "An account with this email already exists."))
+        tries = _check_otp(c, email, body.otp)
+        if tries:
+            c.execute("UPDATE email_otps SET tries=? WHERE email=?", (tries, email))
+    if tries:  # raised after the with-block so the try count is committed
+        raise HTTPException(400, T("OTP galat hai.", "Wrong code."))
+    with db() as c:
+        sid = c.execute("INSERT INTO shops(name,owner,phone,pin_hash,created_at,email) VALUES(?,?,?,?,?,?) RETURNING id",
+                        (body.shop_name.strip(), (body.owner or "").strip() or None, phone, _hash_pin(body.pin), now(), email)).fetchone()[0]
         if body.demo:
             seed(c, sid)
         shop = c.execute("SELECT * FROM shops WHERE id=?", (sid,)).fetchone()

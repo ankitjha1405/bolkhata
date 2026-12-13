@@ -83,7 +83,8 @@ export default function App() {
 function Login({ done }: { done: (token: string, shop: Shop) => void }) {
   const tr = useT()
   const [mode, setMode] = useState<'login' | 'signup'>('login')
-  const [f, setF] = useState({ shop_name: '', owner: '', phone: '', pin: '', pin2: '', demo: false })
+  const [f, setF] = useState({ shop_name: '', owner: '', phone: '', pin: '', pin2: '', email: '', otp: '', demo: false })
+  const [sent, setSent] = useState('') // email the OTP went to
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value })
@@ -92,9 +93,14 @@ function Login({ done }: { done: (token: string, shop: Shop) => void }) {
     if (mode === 'signup' && f.pin !== f.pin2) return setErr(tr('Dono PIN ek jaise nahi hain.', 'The two PINs do not match.'))
     setBusy(true)
     try {
-      const r = mode === 'login' ? await api.login(f.phone, f.pin)
-        : await api.signup({ shop_name: f.shop_name, owner: f.owner || undefined, phone: f.phone, pin: f.pin, demo: f.demo })
-      done(r.token, r.shop)
+      if (mode === 'signup' && sent !== f.email) {
+        const o = await api.otp(f.email)
+        setSent(f.email); setF({ ...f, otp: o.dev_code || '' })
+      } else {
+        const r = mode === 'login' ? await api.login(f.phone, f.pin)
+          : await api.signup({ shop_name: f.shop_name, owner: f.owner || undefined, phone: f.phone, pin: f.pin, email: f.email, otp: f.otp, demo: f.demo })
+        done(r.token, r.shop)
+      }
     } catch (e) { setErr((e as Error).message) }
     setBusy(false)
   }
@@ -113,10 +119,14 @@ function Login({ done }: { done: (token: string, shop: Shop) => void }) {
         <label className="grid gap-1 text-sm text-muted">{tr('PIN (4–6 ank)', 'PIN (4–6 digits)')}<input {...pin} className={cls} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} value={f.pin} onChange={set('pin')} /></label>
         {mode === 'signup' && <>
           <label className="grid gap-1 text-sm text-muted">{tr('PIN dobara', 'Confirm PIN')}<input {...pin} className={cls} autoComplete="new-password" value={f.pin2} onChange={set('pin2')} /></label>
+          <label className="grid gap-1 text-sm text-muted">Email<input required type="email" maxLength={120} autoComplete="email" className={cls} value={f.email} onChange={set('email')} /></label>
+          {sent && sent === f.email && <label className="grid gap-1 text-sm text-muted">{tr(`${sent} par aaya 6 ank ka OTP`, `6-digit code sent to ${sent}`)}
+            <input required inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} className={cls} value={f.otp} onChange={set('otp')} />
+            <button type="button" onClick={() => setSent('')} className="justify-self-start text-xs font-semibold text-navy underline">{tr('OTP dobara bhejo', 'Resend code')}</button></label>}
           <label className="flex items-center gap-2 text-sm text-muted"><input type="checkbox" checked={f.demo} onChange={set('demo')} className="size-4" />{tr('Sample grahak daal do (try karne ke liye)', 'Add sample customers (to try it out)')}</label>
         </>}
         {err && <p role="alert" className="text-sm text-due">{err}</p>}
-        <button disabled={busy} className="btn-red h-12">{busy ? tr('Ruko…', 'Wait…') : mode === 'login' ? tr('Login', 'Log in') : tr('Khata banao', 'Create account')}</button>
+        <button disabled={busy} className="btn-red h-12">{busy ? tr('Ruko…', 'Wait…') : mode === 'login' ? tr('Login', 'Log in') : sent !== f.email ? tr('Email par OTP bhejo', 'Send code to email') : tr('Verify karke khata banao', 'Verify and create account')}</button>
         <button type="button" onClick={() => { setMode(mode === 'login' ? 'signup' : 'login'); setErr('') }} className="text-sm font-semibold text-navy underline">
           {mode === 'login' ? tr('Naya khata banaiye', 'Create a new account') : tr('Pehle se khata hai? Login', 'Already have an account? Log in')}</button>
       </form>

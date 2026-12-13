@@ -3,8 +3,15 @@ os.environ["DATABASE_PATH"] = tempfile.mktemp(suffix=".db")
 from fastapi.testclient import TestClient
 import parser as P, main
 
+
+def su(cl, body):
+    """Signup through the email OTP step (no RESEND_API_KEY in tests, so the API returns dev_code)."""
+    email = body.get("email", f"s{body['phone']}@test.in")
+    code = cl.post("/api/auth/otp", json={"email": email}).json().get("dev_code", "000000")
+    return cl.post("/api/auth/signup", json={**body, "email": email, "otp": code})
+
 c = TestClient(main.app)
-c.headers["Authorization"] = "Bearer " + c.post("/api/auth/signup", json={"shop_name": "Test", "phone": "9000000001", "pin": "1234", "demo": True}).json()["token"]
+c.headers["Authorization"] = "Bearer " + su(c, {"shop_name": "Test", "phone": "9000000001", "pin": "1234", "demo": True}).json()["token"]
 RAMESH = next(x["id"] for x in c.get("/api/customers").json() if x["name"] == "Ramesh Kumar")
 
 def test_parser():
@@ -55,9 +62,9 @@ def test_auth_and_isolation():
     a = TestClient(main.app)
     assert a.get("/api/customers").status_code == 401
     assert a.get("/api/customers", headers={"Authorization": "Bearer junk"}).status_code == 401
-    assert a.post("/api/auth/signup", json={"shop_name": "X", "phone": "9000000001", "pin": "1234"}).status_code == 409
+    assert su(a, {"shop_name": "X", "phone": "9000000001", "pin": "1234"}).status_code == 409
     assert a.post("/api/auth/login", json={"phone": "+91 90000 00001", "pin": "1234"}).status_code == 200
-    t = a.post("/api/auth/signup", json={"shop_name": "Other", "phone": "9000000009", "pin": "5678"}).json()["token"]
+    t = su(a, {"shop_name": "Other", "phone": "9000000009", "pin": "5678"}).json()["token"]
     a.headers["Authorization"] = "Bearer " + t
     assert a.get("/api/customers").json() == [] and a.get("/api/transactions").json() == []
     assert a.get(f"/api/customers/{RAMESH}").status_code == 404  # other shop's customer
@@ -72,5 +79,24 @@ def test_edit_customer():
     r = c.post(f"/api/customers/{RAMESH}", json={"name": "ramesh kumar", "title": "Bhaiya", "phone": "9876500001", "relation": "Padosi"})
     assert r.status_code == 200 and (r.json()["title"], r.json()["relation"], r.json()["balance"] > 0) == ("Bhaiya", "Padosi", True)
     assert c.post(f"/api/customers/{RAMESH}", json={"name": ""}).status_code == 422
-    other = TestClient(main.app, headers={"Authorization": "Bearer " + c.post("/api/auth/signup", json={"shop_name": "Y", "phone": "9000000077", "pin": "1111"}).json()["token"]})
+    other = TestClient(main.app, headers={"Authorization": "Bearer " + su(c, {"shop_name": "Y", "phone": "9000000077", "pin": "1111"}).json()["token"]})
     assert other.post(f"/api/customers/{RAMESH}", json={"name": "Hacked"}).status_code == 404
+
+
+def test_email_otp():
+    a = TestClient(main.app)
+    body = {"shop_name": "O", "phone": "9000000055", "pin": "1234", "email": "Otp@Test.in"}
+    assert a.post("/api/auth/signup", json={**body, "otp": "123456"}).status_code == 400  # no code requested
+    assert a.post("/api/auth/otp", json={"email": "bad"}).status_code == 422
+    code = a.post("/api/auth/otp", json={"email": "otp@test.in"}).json()["dev_code"]
+    assert a.post("/api/auth/otp", json={"email": "otp@test.in"}).status_code == 429  # resend too soon
+    wrong = "000000" if code != "000000" else "111111"
+    for _ in range(5):
+        assert a.post("/api/auth/signup", json={**body, "otp": wrong}).status_code == 400
+    assert a.post("/api/auth/signup", json={**body, "otp": code}).status_code == 400  # locked after 5 wrong
+    with main.db() as c2:
+        c2.execute("DELETE FROM email_otps")
+    code = a.post("/api/auth/otp", json={"email": "otp@test.in"}).json()["dev_code"]
+    assert a.post("/api/auth/signup", json={**body, "otp": code}).status_code == 201
+    assert a.post("/api/auth/signup", json={**body, "otp": code}).status_code == 409  # used / taken
+    assert a.post("/api/auth/otp", json={"email": "otp@test.in"}).status_code == 409  # email taken

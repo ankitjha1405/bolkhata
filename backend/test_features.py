@@ -4,8 +4,15 @@ os.environ["DATABASE_PATH"] = tempfile.mktemp(suffix=".db")
 from fastapi.testclient import TestClient
 import parser as P, main
 
+
+def su(cl, body):
+    """Signup through the email OTP step (no RESEND_API_KEY in tests, so the API returns dev_code)."""
+    email = body.get("email", f"s{body['phone']}@test.in")
+    code = cl.post("/api/auth/otp", json={"email": email}).json().get("dev_code", "000000")
+    return cl.post("/api/auth/signup", json={**body, "email": email, "otp": code})
+
 c = TestClient(main.app)
-c.headers["Authorization"] = "Bearer " + c.post("/api/auth/signup", json={"shop_name": "Test", "phone": "9000000002", "pin": "1234", "demo": True}).json()["token"]
+c.headers["Authorization"] = "Bearer " + su(c, {"shop_name": "Test", "phone": "9000000002", "pin": "1234", "demo": True}).json()["token"]
 ID = {x["name"].split()[0]: x["id"] for x in c.get("/api/customers").json()}
 RAMESH = ID["Ramesh"]
 pv = lambda t, **k: c.post("/api/transactions/preview", json={"text": t, **k}).json()
