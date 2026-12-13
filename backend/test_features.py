@@ -135,3 +135,38 @@ def test_english_replies():
     assert "Total due" in c.post("/api/transactions/preview", json={"text": "kul udhaar kitna hai"}, headers=en).json()["say"]
     assert "pending" in c.get("/api/notes", headers=en).json()["missed_report"] or "week" in c.get("/api/notes", headers=en).json()["missed_report"]
     assert pv("kul udhaar kitna hai")["say"].startswith("Kul baaki")  # default stays Hinglish
+
+
+def test_inventory_bill():
+    for it in [{"name": "Aloo", "unit": "kg", "price": 30, "stock": 10}, {"name": "Maggi", "unit": "pc", "price": 14, "stock": 2},
+               {"name": "Kaju", "unit": "kg", "price": 1000, "stock": 1}, {"name": "Surf Excel", "aliases": "surf", "unit": "pc", "price": 10, "stock": 5}]:
+        assert c.post("/api/inventory", json=it).status_code == 201
+    assert c.post("/api/inventory", json={"name": "aloo", "unit": "kg", "price": 1}).status_code == 409
+    inv = {i["name"]: i for i in c.get("/api/inventory").json()}
+    # no name: running bill, asks udhaar or cash
+    p = c.post("/api/transactions/preview", json={"text": "ek kilo aloo, ek maggi, 250 gram kaju"}).json()
+    assert p["status"] == "bill" and p["total"] == 30 + 14 + 250 and p["mode"] is None and "udhar" in P.normalize(p["say"])
+    lines = [{"item_id": l["item_id"], "qty": l["qty"]} for l in p["lines"]]
+    b = c.post("/api/bill", json={"text": "aur do maggi", "lines": lines}).json()  # more items: stock warning, still open
+    assert b["status"] == "bill" and b["total"] == 294 + 28 and "stock" in b["say"]
+    lines = [{"item_id": l["item_id"], "qty": l["qty"]} for l in b["lines"]]
+    b = c.post("/api/bill", json={"text": "cash", "lines": lines, "request_id": "bill-1"}).json()
+    assert b["status"] == "bill_saved"
+    assert c.post("/api/bill", json={"text": "cash", "lines": lines, "request_id": "bill-1"}).json()["say"].startswith(("Yeh", "This"))  # double tap
+    inv2 = {i["name"]: i for i in c.get("/api/inventory").json()}
+    assert inv2["Aloo"]["stock"] == 9 and inv2["Maggi"]["stock"] == -1 and inv2["Kaju"]["stock"] == 0.75
+    assert c.get("/api/dashboard").json()["today_cash_sales"] == 322
+    # named customer: says dues first, udhaar adds to khata
+    p = c.post("/api/transactions/preview", json={"text": "Mohan ko 1 surf aur 2 kilo aloo"}).json()
+    assert p["status"] == "bill" and p["customer"]["name"] == "Mohan Lal" and p["total"] == 70 and "baki" in P.normalize(p["say"])
+    before = p["customer"]["balance"]
+    b = c.post("/api/bill", json={"text": "udhaar mein likh do", "lines": [{"item_id": l["item_id"], "qty": l["qty"]} for l in p["lines"]], "customer_id": p["customer"]["id"]}).json()
+    assert b["status"] == "bill_saved" and b["customer"]["balance"] == before + 70
+    # udhaar with no name asks whose account; cancel works; explicit price keeps the old udhaar flow
+    b = c.post("/api/bill", json={"text": "udhaar", "lines": [{"item_id": inv["Aloo"]["id"], "qty": 1}]}).json()
+    assert b["status"] == "bill" and b["mode"] == "credit" and "khate" in b["say"]
+    assert c.post("/api/bill", json={"text": "cancel", "lines": [{"item_id": inv["Aloo"]["id"], "qty": 1}]}).json()["status"] == "bill_cancelled"
+    assert c.post("/api/transactions/preview", json={"text": "Mohan ko 2 kilo aloo 140 rupaye udhaar"}).json()["status"] == "confirm"
+    assert "bacha" in c.post("/api/transactions/preview", json={"text": "aloo kitna bacha hai"}).json()["say"]
+    # other shops can't see or edit
+    assert c.post(f"/api/inventory/{inv['Aloo']['id']}", json={"name": "Aloo", "unit": "kg", "price": 30}, headers={"Authorization": "Bearer junk"}).status_code == 401

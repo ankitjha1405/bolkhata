@@ -38,6 +38,9 @@ Open the app, tap **Naya khata banaiye**, and tick "Sample grahak" to get demo d
 | Mohan ko dedh hazaar udhaar | ₹1,500 |
 | Kamla ko 90 rupaye udhaar | New customer → asks before creating |
 | Mohan ka balance kitna hai / kul udhaar kitna hai | Spoken balance answer |
+| Ek kilo aloo, ek Maggi, 1 kg kaju, 1 surf | Bill from your **Maal** (stock) list: reads total → "aur kuch?" → say *udhaar* or *cash* |
+| Ramesh ko 2 kilo aloo aur ek Rin | Same bill, but first tells Ramesh's dues / advance; *udhaar* adds it to his khata |
+| Aloo kitna bacha hai | Stock left |
 
 Then answer **haan / nahi** by voice (or the buttons). Mic blocked or not Chrome? The app shows how to allow it and the sample buttons + text box run the same flow.
 

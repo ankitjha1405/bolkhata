@@ -1,14 +1,18 @@
 export type Customer = { id: number; name: string; title: string | null; relation: string | null; phone: string | null; opening_balance: number; balance: number; created_at: string; last_activity: string | null; score?: number }
 export type Tx = { id: number; customer_id: number; customer_name: string; type: 'CREDIT' | 'PAYMENT'; amount: number; description: string | null; created_at: string }
 export type Note = { id: number; kind: 'todo' | 'missed'; text: string; customer_id: number | null; customer_name: string | null; item: string | null; due: string | null; done: number; created_at: string }
-export type Dashboard = { today_credit: number; today_payments: number; total_outstanding: number; customer_count: number; recent: Tx[] }
+export type Dashboard = { today_cash_sales?: number; today_credit: number; today_payments: number; total_outstanding: number; customer_count: number; recent: Tx[] }
 export type Preview = {
-  status: 'confirm' | 'new_customer' | 'ambiguous' | 'missing_amount' | 'missing_customer' | 'invalid_amount' | 'unclear' | 'unknown_customer' | 'answer' | 'multi' | 'remind' | 'missing_intent' | 'shop' | 'noted' | 'missing_item'
+  status: 'confirm' | 'new_customer' | 'ambiguous' | 'missing_amount' | 'missing_customer' | 'invalid_amount' | 'unclear' | 'unknown_customer' | 'answer' | 'multi' | 'remind' | 'missing_intent' | 'shop' | 'noted' | 'missing_item' | 'bill' | 'bill_saved' | 'bill_cancelled'
   intent: string; name: string | null; amount: number | null; say: string; heard: string; items?: string | null
   customer?: Customer; matches?: Customer[]; new_balance?: number; duplicate?: boolean; risk?: string | null; link?: string; action?: 'open' | 'close'; todo?: string[]
+  lines?: BillLine[]; total?: number; mode?: 'cash' | 'credit' | null
   entries?: { customer: Customer; intent: 'CREDIT' | 'PAYMENT'; amount: number; items: string | null; new_balance: number }[]
 }
 
+export type Item = { id: number; name: string; aliases: string | null; unit: 'kg' | 'litre' | 'pc' | 'packet' | 'dozen'; price: number; stock: number }
+export type BillLine = { item_id: number; name: string; unit: string; qty: number; price: number; amount: number; stock: number }
+export type Bill = { status: 'bill' | 'bill_saved' | 'bill_cancelled'; lines: BillLine[]; total: number; customer: Customer | null; mode: 'cash' | 'credit' | null; say: string; receipt_link?: string }
 export type Shop = { id: number; name: string; owner: string | null; phone: string }
 const TOKEN = 'bk_token'
 export const auth = {
@@ -47,6 +51,10 @@ export const api = {
   remind: (id: number) => call<{ link: string }>(`/customers/${id}/remind`),
   notes: () => call<{ notes: Note[]; missed_report: string; forgot: string[] }>('/notes'),
   noteDone: (id: number) => call(`/notes/${id}/done`, {}),
+  items: () => call<Item[]>('/inventory'),
+  saveItem: (b: Omit<Item, 'id'>, id?: number) => call<Item>(id ? `/inventory/${id}` : '/inventory', b),
+  deleteItem: (id: number) => call(`/inventory/${id}/delete`, {}),
+  bill: (b: { text: string; lines: { item_id: number; qty: number }[]; customer_id?: number; mode?: string | null; request_id: string }) => call<Bill>('/bill', b),
   yesno: (text: string) => call<{ answer: 'yes' | 'no' | null }>('/yesno', { text }),
 }
 
