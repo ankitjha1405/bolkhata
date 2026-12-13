@@ -198,7 +198,7 @@ function Ledger({ shop: me, logout, lang, setLang, autoOpen }: { shop: Shop | nu
             <div className="whitespace-nowrap rounded bg-mist px-2 py-1.5 font-display text-xs font-extrabold tracking-[0.1em] text-navy">{today}</div>
           </div>
         </header>
-        <div className="flex-1 px-4 pb-28 pt-6 md:p-8">
+        <div className="flex-1 px-4 pb-44 pt-6 md:p-8 md:pb-32">
           {err && <div className="mb-4 rounded-xl border border-due bg-due-soft p-3 text-ink">{tr('Server se connect nahi ho paaya', 'Could not reach the server')}: {err}. <button className="font-semibold underline" onClick={() => { setErr(''); refresh() }}>{tr('Dobara try karo', 'Retry')}</button></div>}
           {page === 'talk' && <Assistant lang={lang} onSaved={refresh} openCustomer={openCust} shopOpen={shopOpen} setShopOpen={setShopOpen} startTick={closed ? 0 : talkTick} />}
           {page === 'overview' && <div className="flex flex-col gap-8"><Overview dash={dash} seeAll={() => go('transactions')} onStart={talk} />{!(dash && !dash.customer_count) && <Notes tick={tick} onChange={refresh} onStart={talk} />}</div>}
@@ -211,16 +211,23 @@ function Ledger({ shop: me, logout, lang, setLang, autoOpen }: { shop: Shop | nu
         </div>
       </main>
 
-      <nav className="fixed inset-x-0 bottom-0 z-10 grid grid-cols-6 border-t border-line bg-paper pb-[env(safe-area-inset-bottom)] md:hidden">
-        {NAV.map(([p, l]) => (
-          <button key={p} onClick={() => (p === 'talk' ? talk() : go(p))} className={`flex flex-col items-center gap-0.5 py-2 font-display text-[11px] font-bold ${page === p ? 'text-due' : 'text-muted'}`}>
+      <nav className="fixed inset-x-0 bottom-0 z-10 grid grid-cols-5 border-t border-line bg-paper pb-[env(safe-area-inset-bottom)] md:hidden">
+        {NAV.filter(([p]) => p !== 'talk').map(([p, l]) => (
+          <button key={p} onClick={() => go(p)} className={`flex flex-col items-center gap-0.5 py-2 font-display text-[11px] font-bold ${page === p ? 'text-due' : 'text-muted'}`}>
             <Icon n={p} className="size-5" />{l}
           </button>
         ))}
       </nav>
 
-      {/* web: Bolo lives in a floating mic button */}
-      {page !== 'talk' && <button onClick={talk} aria-label={tr('Bolo: voice entry', 'Speak: voice entry')} className="fixed bottom-8 right-8 z-20 hidden size-16 place-items-center rounded-full bg-due text-white shadow-[0_6px_16px_rgba(32,44,67,0.3)] transition hover:scale-105 hover:bg-due-dark md:grid"><Icon n="talk" className="size-7" /></button>}
+      {/* Bolo: one floating mic on every page (not in the nav) */}
+      <button onClick={talk} aria-label={tr('Bolo: voice entry', 'Speak: voice entry')}
+        className="fixed bottom-[calc(76px+env(safe-area-inset-bottom))] right-4 z-30 flex items-center gap-2 rounded-full bg-due py-3 pl-4 pr-5 font-display text-lg font-extrabold text-white shadow-[0_8px_24px_rgba(200,40,40,0.45)] ring-4 ring-white transition hover:scale-105 hover:bg-due-dark md:bottom-8 md:right-8 md:py-4 md:pl-5 md:pr-7 md:text-xl">
+        <span className="relative grid size-9 place-items-center md:size-10">
+          {page !== 'talk' && <span className="ring-pulse absolute inset-0 rounded-full border-2 border-white/80" />}
+          <Icon n="talk" className="relative size-7 md:size-8" />
+        </span>
+        {tr('Bolo', 'Speak')}
+      </button>
 
       {/* Closed shop = rolling shutter: rolls down on close, rolls up (bottom to top) on open */}
       <div aria-hidden={!closed && !opening} inert={!closed && !opening}
