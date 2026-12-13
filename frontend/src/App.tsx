@@ -823,7 +823,7 @@ function CustomerDetail({ id, tick, back, onStart, onSaved }: { id: number; tick
   const [sending, setSending] = useState(false)
   const send = async (ch: 'whatsapp' | 'call') => {
     setSending(true); setMsg('')
-    try { const r = await api.remindSend(id, ch); setMsg(r.say); if (r.link) window.open(r.link, '_blank'); api.customer(id).then(setC) } catch (e) { setMsg((e as Error).message) }
+    try { const r = await api.remindSend(id, ch); setMsg(r.say); api.customer(id).then(setC) } catch (e) { setMsg((e as Error).message) }
     setSending(false)
   }
   const [remindLink, setRemindLink] = useState('')
