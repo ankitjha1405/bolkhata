@@ -479,6 +479,16 @@ def _say_items(c, sid, text):
     done = []
     inv = _inv(c, sid)
     have = {P.normalize(i["name"]): i for i in inv} | {P.normalize(a): i for i in inv for a in (i["aliases"] or "").split(",") if a.strip()}
+    if (got := _llm_prices(text)):  # Claude keeps only the product name ("Medical Box"), not the filler around it
+        for x in got:
+            name, per, unit = str(x["name"]).strip().title()[:60], round(float(x["price"]), 2), x.get("unit") or "pc"
+            if (it := have.get(P.normalize(name))):
+                c.execute("UPDATE inventory SET price=?, unit=? WHERE id=? AND shop_id=?", (per, unit, it["id"], sid))
+                done.append({"name": it["name"], "price": per, "unit": unit, "updated": True})
+            else:
+                c.execute("INSERT INTO inventory(shop_id,name,unit,price,created_at) VALUES(?,?,?,?,?)", (sid, name, unit, per, now()))
+                done.append({"name": name, "price": per, "unit": unit, "updated": False})
+        text = ""  # done; skip the word rules below
     for raw in P.split_entries(text):
         part = P.normalize(raw)
         ws, runs = part.split(), P._runs(part)
@@ -489,7 +499,9 @@ def _say_items(c, sid, text):
         qty, price = (runs[0][0], runs[-1][0]) if len(runs) > 1 else (1, runs[0][0])  # "2 kilo chawal 120" = 60 per kg
         used = {i for r in runs for i in range(r[1], r[2])}
         skip = set(P._words(["rupaye", "rupay", "rs", "ka", "ki", "ke", "per", "daam", "price", "rate", "hai", "kar", "do", "karo", "add", "jodo", "naya", "item",
-                             "saman", "saaman", "list", "mein", "me", "inventory", "dal", "daalo", "likho", "set", "rakho", "badlo", "change"])) | P._UNITS
+                             "saman", "saaman", "list", "mein", "me", "inventory", "dal", "daalo", "likho", "set", "rakho", "badlo", "change", "maine", "mainne",
+                             "kiya", "karke", "karake", "usko", "usake", "uske", "iska", "iske", "isko", "ek", "eka", "bechna", "bechana", "bechenge", "rakhna", "wala", "wali",
+                             "hum", "ham", "mera", "meri", "jiska", "jo", "yeh", "ye", "woh", "wo", "jodna", "joda", "jod"])) | P._UNITS | P._STOP
         name = " ".join(w for i, w in enumerate(ws) if i not in used and w not in skip and w.isalpha())
         if not name or price <= 0:
             continue
@@ -638,6 +650,37 @@ def _mixed(d) -> bool:
     return d["intent"] in ("CREDIT", "PAYMENT") and P._has(d["normalized"], P.CREDIT_WORDS) and P._has(d["normalized"], P.PAYMENT_WORDS)
 
 
+def _openrouter(system: str, text: str, tool: dict) -> dict:
+    """One forced tool call to Claude via OpenRouter -> the tool's arguments. Raises on any failure (callers fall back to rules)."""
+    req = urllib.request.Request("https://openrouter.ai/api/v1/chat/completions", headers={"Authorization": f"Bearer {os.environ['OPENROUTER_API_KEY']}", "Content-Type": "application/json"},
+                                 data=json.dumps({"model": os.getenv("BOLKHATA_LLM_MODEL", "anthropic/claude-haiku-5.5"), "max_tokens": 400,
+                                                  "messages": [{"role": "system", "content": system}, {"role": "user", "content": text[:500]}],
+                                                  "tools": [{"type": "function", "function": {"name": tool["name"], "description": tool["description"], "parameters": tool["input_schema"]}}],
+                                                  "tool_choice": {"type": "function", "function": {"name": tool["name"]}}}).encode())
+    with urllib.request.urlopen(req, timeout=6) as r:
+        return json.loads(json.load(r)["choices"][0]["message"]["tool_calls"][0]["function"]["arguments"])
+
+
+_PRICE_TOOL = {"name": "price_list", "description": "Products and prices the shopkeeper said.", "input_schema": {"type": "object", "properties": {
+    "items": {"type": "array", "items": {"type": "object", "properties": {
+        "name": {"type": "string", "description": "Just the product name, properly spelled in Roman letters, Title Case (e.g. Medical Box, Dettol, Badam). No filler words."},
+        "price": {"type": "number", "description": "Rupees for one unit."},
+        "unit": {"type": "string", "enum": ["pc", "kg", "litre", "packet", "dozen"]}}, "required": ["name", "price", "unit"]}}},
+    "required": ["items"]}}
+
+
+def _llm_prices(text: str) -> list[dict] | None:
+    """'Mainne kiya medikal boks usake karake 100 rupaye' -> [{name: Medical Box, price: 100, unit: pc}]. None without a key or on error."""
+    if not os.getenv("OPENROUTER_API_KEY"):
+        return None
+    try:
+        g = _openrouter("An Indian kirana shopkeeper is adding products to the shop's price list by voice (Hindi, Hinglish or English, "
+                        "speech-to-text may be messy or in Devanagari). Extract each product with its price per unit. Ignore filler words.", text, _PRICE_TOOL)
+        return [x for x in g.get("items", []) if isinstance(x, dict) and str(x.get("name", "")).strip() and float(x.get("price") or 0) > 0]
+    except Exception:
+        return None
+
+
 def _llm(text: str, names: list[str], recent: str | None = None, inv: list[dict] | None = None) -> dict | None:
     """LLM fallback (Claude via OpenRouter) for sentences the rules can't read. None when no OPENROUTER_API_KEY or on any error (rules' answer stands)."""
     key = os.getenv("OPENROUTER_API_KEY")
@@ -653,14 +696,8 @@ def _llm(text: str, names: list[str], recent: str | None = None, inv: list[dict]
               f"Price list (name/unit): {price_list or 'none'}. "
               "Items: use a price-list name only for that same product; anything else (a different brand or product) keeps its own name. "
               "If no customer name was said, name is null (never 'unknown')." + (f" The shopkeeper was just talking about {recent}; 'usko/uska/he' means them." if recent else ""))
-    req = urllib.request.Request("https://openrouter.ai/api/v1/chat/completions", headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
-                                 data=json.dumps({"model": os.getenv("BOLKHATA_LLM_MODEL", "anthropic/claude-haiku-5.5"), "max_tokens": 200,
-                                                  "messages": [{"role": "system", "content": system}, {"role": "user", "content": text[:500]}],
-                                                  "tools": [{"type": "function", "function": {"name": _LLM_TOOL["name"], "description": _LLM_TOOL["description"], "parameters": _LLM_TOOL["input_schema"]}}],
-                                                  "tool_choice": {"type": "function", "function": {"name": "entry"}}}).encode())
     try:
-        with urllib.request.urlopen(req, timeout=6) as r:
-            g = json.loads(json.load(r)["choices"][0]["message"]["tool_calls"][0]["function"]["arguments"])
+        g = _openrouter(system, text, _LLM_TOOL)
         if g.get("intent") not in _LLM_TOOL["input_schema"]["properties"]["intent"]["enum"]:
             return None
         name = str(g.get("name") or "").strip().lower()
