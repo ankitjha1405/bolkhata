@@ -68,7 +68,7 @@ CREDIT_WORDS = _words(["add", "add karo", "jod", "jodo", "jod do", "chadha", "ch
                        "samaan", "maal", "liya", "le gaya", "le gaye", "le gayi"])
 QUERY_WORDS = _words(["kitna", "kitne", "balance", "baaki hai", "bataao", "hisaab", "total", "kul", "how much"])
 YES = _words(["haan", "han", "ha", "ji", "yes", "theek", "sahi", "kar do", "jod do", "okay", "ok", "bilkul", "confirm"])
-NO = _words(["nahi", "nahin", "nai", "na", "no", "cancel", "mat", "galat", "ruko", "radd"])
+NO = _words(["nahi", "nahin", "nai", "na", "no", "cancel", "mat", "galat", "ruko", "radd", "rehne do", "rahne do", "chhodo", "chhod do", "jane do", "jaane do", "don t", "dont", "stop"])
 _STOP = set(_words(["ko", "ne", "se", "ka", "ki", "ke", "pe", "par", "ji", "bhai", "rupaye", "rupay", "rupee", "rupees", "rs", "ru",
                     "aaj", "maine", "mujhe", "mera", "meri", "naam", "sabka", "sab", "aur", "abhi", "kal",
                     "account", "khaate", "me", "mein", "main", "mai", "karo", "kar", "do", "dijiye", "please", "plz", "wala", "wale", "dukan", "dukaan", "shop", "to", "for", "from", "of", "in", "the", "a", "rs", "rupees", "usne", "unhone", "isne", "inhone", "what", "is", "how", "much", "does", "do", "did", "has", "have", "my", "on", "by", "with", "it", "this", "please", "him", "her", "and", "remind", "reminder", "whatsapp", "call", "phone", "message", "send", "put", "record", "under", "this", "sale", "goods", "money", "shop", "yet", "later", "pending", "dues", "pay"]))
