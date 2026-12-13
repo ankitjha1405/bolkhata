@@ -918,7 +918,7 @@ function AutoRemind({ me }: { me: Shop | null }) {
     <section className="card flex flex-col gap-3 p-4 md:p-6">
       <div className="flex items-start justify-between gap-3">
         <div><h2 className="font-display text-[19px] font-semibold text-navy">{tr('Apne aap yaad dilao', 'Auto reminders')}</h2>
-          <p className="text-[15px] text-muted">{tr('₹1,000 se zyada baaki ho to BolKhata grahak ko roz 11 baje tak call aur WhatsApp karegi (har grahak ko 3 din mein ek baar).', 'Customers owing over ₹1,000 get a call and a WhatsApp at 11 AM (each customer at most once every 3 days).')}</p></div>
+          <p className="text-[15px] text-muted">{tr('Baaki ₹1,000 paar hote hi, aur phir roz raat 8 baje, BolKhata grahak ko 1 call aur 1 WhatsApp karegi (din mein ek baar).', 'When a due crosses ₹1,000, and then every day at 8 PM, BolKhata calls and WhatsApps the customer (once a day).')}</p></div>
         <button role="switch" aria-checked={on} onClick={toggle} className={`relative h-8 w-14 flex-none rounded-full transition-colors ${on ? 'bg-got' : 'bg-line'}`}>
           <span className={`absolute top-1 size-6 rounded-full bg-white shadow transition-all ${on ? 'left-7' : 'left-1'}`} /></button>
       </div>

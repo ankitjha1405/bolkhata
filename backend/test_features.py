@@ -136,14 +136,22 @@ def test_udhaar_reminders(monkeypatch):
 def test_auto_reminders(monkeypatch):
     sent = []
     monkeypatch.setattr(main, "_twilio", lambda kind, data: sent.append((kind, data["To"])) or {"sid": "X"})
-    cs = c.get("/api/customers").json()
-    big = [x for x in cs if x["balance"] >= 1000 and x["phone"]]
     with main.db() as db_:
         db_.execute("DELETE FROM reminders")
-    r = c.post("/api/remind/auto").json()
-    assert r["call"] == len(big) == r["whatsapp"] and len(sent) == 2 * len(big) and big  # only big dues with a phone
-    assert c.post("/api/remind/auto").json()["call"] == 0  # not again within 3 days
+    big = [x for x in c.get("/api/customers").json() if x["balance"] >= 1000 and x["phone"]]
+    # Abhi chalao (demo): every big due, both channels, even twice in a day
+    assert c.post("/api/remind/auto").json()["call"] == len(big) > 0 and len(sent) == 2 * len(big)
+    assert c.post("/api/remind/auto").json()["call"] == len(big)
+    # crossing ₹1,000 on save triggers right away, only when the shop turned auto on, and only once a day
+    new = c.post("/api/customers", json={"name": "Kamal Nayan", "phone": "9000011111", "opening_balance": 900}).json()
+    c.post("/api/transactions", json={"customer_id": new["id"], "type": "CREDIT", "amount": 200})
+    assert ("Calls", "+919000011111") not in sent  # auto off
+    c.post("/api/transactions", json={"customer_id": new["id"], "type": "PAYMENT", "amount": 300})
     assert c.post("/api/shop/auto-remind", json={"auto_remind": True}).json()["auto_remind"] is True
-    assert c.get("/api/cron/reminders").status_code == 401
+    r = c.post("/api/transactions", json={"customer_id": new["id"], "type": "CREDIT", "amount": 300}).json()
+    assert ("Calls", "+919000011111") in sent and ("Messages", "whatsapp:+919000011111") in sent and "yaad dila diya" in r["say"]
+    # daily 8 PM run: skips anyone already reminded today
+    n = len(sent)
     monkeypatch.setenv("CRON_SECRET", "s3")
-    assert c.get("/api/cron/reminders", headers={"Authorization": "Bearer s3"}).status_code == 200
+    assert c.get("/api/cron/reminders").status_code == 401
+    assert c.get("/api/cron/reminders", headers={"Authorization": "Bearer s3"}).status_code == 200 and len(sent) == n
