@@ -187,7 +187,7 @@ def test_everyday_and_english_phrases():
 def test_llm_fallback_when_rules_stuck(monkeypatch):
     import main
     calls = []
-    monkeypatch.setattr(main, "_llm", lambda text, names, recent=None: calls.append(text) or {"intent": "CREDIT", "name": "ramu", "amount": 1000.0})
+    monkeypatch.setattr(main, "_llm", lambda text, names, recent=None, inv=None: calls.append(text) or {"intent": "CREDIT", "name": "ramu", "amount": 1000.0})
     cl = TestClient(main.app)
     cl.headers["Authorization"] = "Bearer " + su(cl, {"shop_name": "L", "phone": "9000000555", "pin": "1234"}).json()["token"]
     p = cl.post("/api/transactions/preview", json={"text": "woh jo ramu hai na usko ek hazaar ka saamaan bhej diya tha"}).json()
@@ -252,3 +252,14 @@ def test_item_bill():
     iid = next(i["id"] for i in cl.get("/api/inventory").json() if i["name"] == "Maggi")
     cl.post(f"/api/inventory/{iid}", json={"name": "Maggi", "unit": "pc", "price": 15})
     assert cl.post("/api/transactions/preview", json={"text": "Ramu ne 2 maggi liya"}).json()["amount"] == 30
+
+
+def test_llm_items_priced(monkeypatch):
+    """Rules miss the items; Claude names them from the price list -> the bill is still calculated, never a '<unknown>' customer."""
+    import main
+    monkeypatch.setattr(main, "_llm", lambda text, names, recent=None, inv=None: {"intent": "CREDIT", "name": "ramu", "amount": None,
+                                                                                   "items": [{"item": "Maggi", "qty": 2}, {"item": "Toor Daal", "qty": 0.5}, {"item": "Unicorn", "qty": 1}]})
+    cl = TestClient(main.app)
+    cl.headers["Authorization"] = "Bearer " + su(cl, {"shop_name": "J", "phone": "9000000999", "pin": "1234"}).json()["token"]
+    p = cl.post("/api/transactions/preview", json={"text": "ramu wo do peele packet aur aadha wala le gaya"}).json()
+    assert p["amount"] == 2 * 14 + 80 and len(p["bill"]) == 2 and p["status"] in ("confirm", "new_customer"), p

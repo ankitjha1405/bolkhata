@@ -396,14 +396,18 @@ def _bill(c, sid, d):
     found, rest = P.find_items(d["normalized"], inv) if inv else ([], [])
     if not found:
         return
+    words = {w for i in inv for n in [i["name"], *(i["aliases"] or "").split(",")] for w in P.normalize(n).split()}
+    if d["name"] and (d["name"] in words or P.normalize(d["name"]) in words):
+        d["name"] = P.parse_name(" ".join(rest))  # the "name" was an item word ("arhar"): pick the name from what's left
+    _priced(d, inv, found, P.parse_amount(" ".join(rest)))  # a rupee amount said besides the quantities wins over the price list
+
+
+def _priced(d, inv, found, said):
+    """found: [{id, qty}] from the price list -> bill lines, total, items text; amount = said or total."""
     by = {i["id"]: i for i in inv}
     lines = [{"name": by[f["id"]]["name"], "qty": f["qty"], "unit": by[f["id"]]["unit"], "price": by[f["id"]]["price"],
               "total": round(f["qty"] * by[f["id"]]["price"], 2)} for f in found]
     total = round(sum(l["total"] for l in lines), 2)
-    said = P.parse_amount(" ".join(rest))  # a rupee amount said besides the quantities wins over the price list
-    names = {P.normalize(i["name"]) for i in inv} | {P.normalize(a) for i in inv for a in (i["aliases"] or "").split(",") if a.strip()}
-    if d["name"] in names or (d["name"] and P.normalize(d["name"]) in names):
-        d["name"] = None  # the "name" was an item
     q = lambda l: f"{l['qty']:g} {l['unit']} " if l["unit"] in ("kg", "litre") or l["qty"] != 1 else ""
     d.update(bill=lines, bill_total=total, amount=said or total, intent=d["intent"] if d["intent"] in ("CREDIT", "PAYMENT") else "CREDIT",
              items=", ".join(f"{q(l)}{l['name']} ₹{_fmt(l['total'])}" for l in lines)[:200])
@@ -550,7 +554,9 @@ _LLM_TOOL = {"name": "entry", "description": "The ledger entry the shopkeeper me
     "intent": {"type": "string", "enum": ["CREDIT", "PAYMENT", "QUERY_CUSTOMER", "REMIND", "UNKNOWN"],
                "description": "CREDIT = customer took goods/money on udhaar (owes more). PAYMENT = customer paid back. QUERY_CUSTOMER = asking a customer's balance. REMIND = remind a customer."},
     "name": {"type": ["string", "null"], "description": "Customer name in Roman letters; use the exact spelling from the known list when it is the same person."},
-    "amount": {"type": ["number", "null"], "description": "Rupees as a number (ek hazaar = 1000, dedh sau = 150)."}},
+    "amount": {"type": ["number", "null"], "description": "Rupees as a number (ek hazaar = 1000, dedh sau = 150). Null if only items were said."},
+    "items": {"type": "array", "description": "Goods taken, using the exact names from the shop's price list. Empty if none.",
+              "items": {"type": "object", "properties": {"item": {"type": "string"}, "qty": {"type": "number", "description": "In the item's unit (aadha kilo = 0.5, 250 gram = 0.25)."}}, "required": ["item", "qty"]}}},
     "required": ["intent", "name", "amount"]}}
 
 
@@ -559,17 +565,20 @@ def _mixed(d) -> bool:
     return d["intent"] in ("CREDIT", "PAYMENT") and P._has(d["normalized"], P.CREDIT_WORDS) and P._has(d["normalized"], P.PAYMENT_WORDS)
 
 
-def _llm(text: str, names: list[str], recent: str | None = None) -> dict | None:
+def _llm(text: str, names: list[str], recent: str | None = None, inv: list[dict] | None = None) -> dict | None:
     """LLM fallback (Claude via OpenRouter) for sentences the rules can't read. None when no OPENROUTER_API_KEY or on any error (rules' answer stands)."""
     key = os.getenv("OPENROUTER_API_KEY")
     if not key or not text.strip():
         return None
+    price_list = ", ".join(f"{i['name']}/{i['unit']}" for i in (inv or [])[:300])
     system = ("You read one spoken sentence from an Indian kirana shopkeeper (Hindi, Hinglish or English; Hindi may be in Devanagari, "
               "English words may be written in Devanagari) and extract the udhaar ledger entry. Speech-to-text may mishear names. "
               "Owes / will pay later / hasn't paid / baad mein dega / paise lene hain / udhaar likh lo = CREDIT (amount null if not said). "
               "Paid / de diye / jama / udhaar hata do = PAYMENT. Asking or stating what is due (kitna baaki, ka udhar, 500 baaki hai) = QUERY_CUSTOMER. "
               "REMIND only when asked to send a reminder, message or call. "
-              f"Known customers: {', '.join(names[:200]) or 'none'}." + (f" The shopkeeper was just talking about {recent}; 'usko/uska/he' means them." if recent else ""))
+              f"Known customers: {', '.join(names[:200]) or 'none'}. "
+              f"Price list (name/unit): {price_list or 'none'}. "
+              "If no customer name was said, name is null (never 'unknown')." + (f" The shopkeeper was just talking about {recent}; 'usko/uska/he' means them." if recent else ""))
     req = urllib.request.Request("https://openrouter.ai/api/v1/chat/completions", headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
                                  data=json.dumps({"model": os.getenv("BOLKHATA_LLM_MODEL", "anthropic/claude-haiku-5.5"), "max_tokens": 200,
                                                   "messages": [{"role": "system", "content": system}, {"role": "user", "content": text[:500]}],
@@ -580,7 +589,10 @@ def _llm(text: str, names: list[str], recent: str | None = None) -> dict | None:
             g = json.loads(json.load(r)["choices"][0]["message"]["tool_calls"][0]["function"]["arguments"])
         if g.get("intent") not in _LLM_TOOL["input_schema"]["properties"]["intent"]["enum"]:
             return None
-        return {"intent": g["intent"], "name": (g.get("name") or None) and str(g["name"]).lower(), "amount": float(g["amount"]) if g.get("amount") else None}
+        name = str(g.get("name") or "").strip().lower()
+        name = None if not name or re.search(r"[<>]|^(unknown|null|none|n/?a|customer)$", name) else name
+        return {"intent": g["intent"], "name": name, "amount": float(g["amount"]) if g.get("amount") else None,
+                "items": [x for x in g.get("items") or [] if isinstance(x, dict) and x.get("item") and (x.get("qty") or 0) > 0]}
     except Exception:
         return None
 
@@ -605,10 +617,15 @@ def _preview(body: PreviewIn, sid: int):
         if "cash_part" not in d:
             _bill(c, sid, d)
         if not body.customer_id and not desc and "cash_part" not in d and (d["intent"] == "UNKNOWN" or _mixed(d) or (d["intent"] in ("CREDIT", "PAYMENT") and
-                (d["amount"] is None or (not d["name"] and not body.last_customer_id)))) and (g := _llm(text, [x["name"] for x in cs], next((x["name"] for x in cs if x["id"] == body.last_customer_id), None))):
+                (d["amount"] is None or (not d["name"] and not body.last_customer_id)))) and (g := _llm(text, [x["name"] for x in cs], next((x["name"] for x in cs if x["id"] == body.last_customer_id), None), _inv(c, sid))):
+            inv = _inv(c, sid)
+            key = {P.normalize(i["name"]): i["id"] for i in inv}
+            found = [{"id": key[P.normalize(x["item"])], "qty": round(float(x["qty"]), 3)} for x in g.pop("items", []) if P.normalize(x["item"]) in key]
             if d["intent"] != "UNKNOWN" and not _mixed(d):  # rules knew the kind of entry, only a name/amount was missing: Claude fills gaps, doesn't overrule
                 g = {"intent": d["intent"], "name": d["name"] or g["name"], "amount": d["amount"] if d["amount"] is not None else g["amount"]}
             d |= g | {"normalized": P.normalize(f"{g['name'] or ''} {g['amount'] or ''}"), "llm": True}  # rules got stuck: Claude read it; confirm step still guards
+            if found and "bill" not in d:
+                _priced(d, inv, found, d["amount"])
         if desc:  # "jiska 500 baaki hai" / "kal jo aaye the": find who from the ledger
             found = _described(c, sid, desc, cs)
             if not found:
