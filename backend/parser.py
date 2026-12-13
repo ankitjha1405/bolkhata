@@ -77,7 +77,8 @@ _DESCRIBE = set(_words(["woh", "wo", "vo", "jo", "jiska", "jinka", "jiske", "jin
 PRONOUNS = set(_words(["uske", "usko", "uska", "uski", "unke", "unko", "unka", "iske", "isko", "iska", "wahi", "usi", "unhi", "same"]))
 _HONORIFIC = set(_words(["ji", "jee", "bhai", "bhaiya", "didi", "aunty", "uncle", "sahab", "seth"]))
 _PARTICLES = ("ko", "ne", "se", "ka", "ki", "ke", "pe", "par")
-_STOP |= PRONOUNS | _DESCRIBE | set(_words(["kya", "is", "hoon", "hun", "call", "phone", "supplier", "wala", "nahi", "nhi", "nahin", "nai", "na", "haan", "total", "kul"]))  # never names
+_STOP |= PRONOUNS | _DESCRIBE | set(_words(["kya", "is", "hoon", "hun", "call", "phone", "supplier", "wala", "nahi", "nhi", "nahin", "nai", "na", "haan", "total", "kul",
+                                                       "cash", "nakad", "nagad", "upi", "online", "paytm", "gpay", "phonepe", "saman", "samaan"]))  # never names
 _KEYWORDS = {w for ws in (PAYMENT_WORDS, CREDIT_WORDS, QUERY_WORDS) for p in ws for w in p.split()}
 
 

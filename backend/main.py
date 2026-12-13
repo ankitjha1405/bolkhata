@@ -478,7 +478,7 @@ def preview(body: PreviewIn, sid: int = Depends(auth)):
                 names = ", ".join(m["name"] for m in found[:4])
                 return d | {"status": "ambiguous", "matches": found[:4], "say": T(f"Kaun se? {names}. Naam boliye ya chuniye.", f"Which one? {names}. Say the name or pick one.")}
             body.customer_id = found[0]["id"]
-        if not body.customer_id and (multi := _multi(c, sid, text, cs, d)):
+        if not body.customer_id and "cash_part" not in d and (multi := _multi(c, sid, text, cs, d)):
             return multi
         if not body.customer_id and not d["name"] and body.last_customer_id and (d["pronoun"] or d["intent"] in ("CREDIT", "PAYMENT", "REMIND", "QUERY_ITEMS")):
             body.customer_id = body.last_customer_id  # no name said: "aur 200 udhaar" / "uska kitna baaki" = the customer we were just talking about
@@ -572,14 +572,15 @@ def _multi(c, sid, text, cs, whole):
     for p in parts:
         d = P.detect(p)
         intent = d["intent"] if d["intent"] in ("CREDIT", "PAYMENT") else whole["intent"]
-        m = _match(c, sid, d["name"], cs)
-        if intent not in ("CREDIT", "PAYMENT") or d["amount"] is None or not m or not (0 < d["amount"] <= 1_000_000):
+        m = _match(c, sid, d["name"], cs) if d["name"] else []
+        if intent not in ("CREDIT", "PAYMENT") or d["amount"] is None or not d["name"] or not (0 < d["amount"] <= 1_000_000):
             return None
-        m = m[0]
+        m = m[0] if m else None  # unknown name: a new customer, created on save
         delta = d["amount"] if intent == "CREDIT" else -d["amount"]
-        entries.append({"customer": m, "intent": intent, "amount": d["amount"], "items": d["items"], "new_balance": m["balance"] + delta})
-    lines = [T(f"{e['customer']['name']} {'ko' if e['intent'] == 'CREDIT' else 'se'} {_fmt(e['amount'])} {'udhaar' if e['intent'] == 'CREDIT' else 'jama'}",
-               f"{e['customer']['name']} {_fmt(e['amount'])} {'credit' if e['intent'] == 'CREDIT' else 'paid'}") for e in entries]
+        entries.append({"customer": m, "name": d["name"].title(), "intent": intent, "amount": d["amount"], "items": d["items"],
+                        "new_balance": (m["balance"] if m else 0) + delta})
+    lines = [T(f"{(e['customer'] or e)['name']}{'' if e['customer'] else ' (naya)'} {'ko' if e['intent'] == 'CREDIT' else 'se'} {_fmt(e['amount'])} {'udhaar' if e['intent'] == 'CREDIT' else 'jama'}",
+               f"{(e['customer'] or e)['name']}{'' if e['customer'] else ' (new)'} {_fmt(e['amount'])} {'credit' if e['intent'] == 'CREDIT' else 'paid'}") for e in entries]
     return {"status": "multi", "intent": "MULTI", "name": None, "amount": None, "heard": text, "entries": entries,
             "say": f"{len(entries)} {T('entry', 'entries')}: " + ", ".join(lines) + T(". Sab save karoon?", ". Save all?")}
 

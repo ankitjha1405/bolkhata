@@ -82,7 +82,9 @@ export default function App() {
 let silentListens = 0 // empty listens in a row: the mic is probably routed to another device (Bluetooth earphones)
 
 // Who we were just talking about ("aur 200 udhaar", "uska kitna baaki"). Lives outside the voice screen so changing pages doesn't forget it.
-const talkMemory: { customer?: number } = {}
+const talkMemory = { id: undefined as number | undefined, at: 0,
+  get customer() { return Date.now() - this.at < 120_000 ? this.id : undefined }, // only for a quick follow-up; never hours later
+  set customer(v: number | undefined) { this.id = v; this.at = Date.now() } }
 
 function Login({ done }: { done: (token: string, shop: Shop) => void }) {
   const tr = useT()
@@ -491,7 +493,7 @@ function Assistant({ lang, onSaved, openCustomer, setShopOpen, startTick = 0 }: 
         if (!ok) { setPreview(null); await say(tr('Theek hai, sab radd kar diya.', 'Okay, all cancelled.')); break }
         try {
           for (const [i, e] of p.entries!.entries())
-            await api.save({ customer_id: e.customer.id, type: e.intent, amount: e.amount, description: e.items || undefined, request_id: `${requestId}-${i}` })
+            await api.save({ customer_id: e.customer?.id, new_customer_name: e.customer ? undefined : e.name, type: e.intent, amount: e.amount, description: e.items || undefined, request_id: `${requestId}-${i}` })
           setPreview(null); onSaved()
           await say(tr(`Ho gaya! ${p.entries!.length} entry save ho gayi.`, `Done! ${p.entries!.length} entries saved.`))
         } catch (e) { await say(`${tr('Kuch entry save nahi hui', 'Some entries were not saved')}: ${(e as Error).message}`) }
@@ -641,7 +643,7 @@ function Assistant({ lang, onSaved, openCustomer, setShopOpen, startTick = 0 }: 
         <div className="card w-full p-4 text-left">
           <ul>{preview.entries!.map((e, i) => { const t = tagOf(e.intent === 'CREDIT', tr); return (
             <li key={i} className="flex items-center justify-between gap-3 border-b border-line py-3 last:border-0">
-              <div className="min-w-0"><div className="truncate font-semibold">{e.customer.name}</div>
+              <div className="min-w-0"><div className="truncate font-semibold">{e.customer?.name ?? e.name}{!e.customer && <span className="tag ml-2 bg-mist text-[10px] text-navy">{tr('NAYA', 'NEW')}</span>}</div>
                 <div className="text-sm text-muted">{e.items ? `${e.items} · ` : ''}{tr('baaki', 'due')} → <span className="font-mono">{rs(e.new_balance)}</span></div></div>
               <div className="flex flex-col items-end gap-1"><span className={`font-mono font-semibold ${t.text}`}>{t.sign}{rs(e.amount)}</span><span className={`tag text-[10px] ${t.cls}`}>{t.tag}</span></div>
             </li>) })}</ul>

@@ -166,3 +166,9 @@ def test_follow_up_remembers_customer():
     assert pv2("Suresh ko 100 udhaar", ram["id"])["customer"]["name"] == "Suresh Yadav"  # a new name wins
     p = pv2("nhi nhi 2000 2000 diye total 2000 udhar diye")
     assert p["amount"] == 2000 and p["status"] == "missing_customer"                 # no 'Nhi' customer, no 4000
+
+
+def test_multi_with_new_names():
+    p = c.post("/api/transactions/preview", json={"text": "Gopal ko 200, Harish ne 500 diye"}).json()
+    assert p["status"] == "multi" and [(e["name"], e["amount"], e["customer"]) for e in p["entries"]] == [("Gopal", 200, None), ("Harish", 500, None)]
+    assert c.post("/api/transactions/preview", json={"text": "Suresh ka 1500 ka saman, 500 cash baaki udhaar"}).json()["status"] == "confirm"  # a split, not two entries

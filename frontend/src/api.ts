@@ -6,7 +6,7 @@ export type Preview = {
   intent: string; name: string | null; amount: number | null; say: string; heard: string; items?: string | null
   customer?: Customer; matches?: Customer[]; new_balance?: number; duplicate?: boolean; risk?: string | null; link?: string; action?: 'open' | 'close'
   cash_part?: number | null; channel?: 'whatsapp' | 'call'
-  entries?: { customer: Customer; intent: 'CREDIT' | 'PAYMENT'; amount: number; items: string | null; new_balance: number }[]
+  entries?: { customer: Customer | null; name: string; intent: 'CREDIT' | 'PAYMENT'; amount: number; items: string | null; new_balance: number }[]
 }
 
 export type Reminder = { channel: 'whatsapp' | 'call'; amount: number; created_at: string }
