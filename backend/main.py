@@ -801,7 +801,19 @@ class TtsIn(BaseModel):
 
 @app.post("/api/tts")
 def tts(body: TtsIn, sid: int = Depends(auth)):
-    """Sarvam AI voice (Bulbul). Login required so nobody else spends the key. 503 = not set up: the app uses the browser voice."""
+    """Cloud voice: ElevenLabs if its key is set, else Sarvam (Bulbul). Login required so nobody else spends the key.
+    503 = none set up: the app uses the browser voice."""
+    if key := os.getenv("ELEVENLABS_API_KEY"):
+        voice = os.getenv("ELEVENLABS_VOICE_ID", "21m00Tcm4TlvDq8ikWAM")
+        req = urllib.request.Request(f"https://api.elevenlabs.io/v1/text-to-speech/{voice}?output_format=mp3_44100_64", method="POST",
+            headers={"xi-api-key": key, "Content-Type": "application/json", "Accept": "audio/mpeg", "User-Agent": "bolkhata"},
+            data=json.dumps({"text": body.text, "model_id": os.getenv("ELEVENLABS_MODEL", "eleven_flash_v2_5"),
+                             "language_code": "hi" if body.lang == "hinglish" else "en"}).encode())
+        try:
+            return Response(urllib.request.urlopen(req, timeout=8).read(), media_type="audio/mpeg", headers={"Cache-Control": "private, max-age=86400"})
+        except Exception as ex:
+            print("elevenlabs tts failed:", getattr(ex, "read", lambda: ex)())
+            raise HTTPException(502, "tts failed")
     key = os.getenv("SARVAM_API_KEY")
     if not key:
         raise HTTPException(503, "tts off")
