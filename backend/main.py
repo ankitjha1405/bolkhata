@@ -422,7 +422,8 @@ def _unpriced(d, inv, priced_some):
         what = P.items(t, d["name"])
         words = [w for w in (what or "").split() if w.isalpha() and P._num(w) is None and w not in P._UNITS and w not in P._words(["bhi", "add", "karo", "kar", "le", "gaya", "liya", "liye", "li", "di", "diya", "diye", "gayi", "gaye", "took", "bought"])]
         if words:
-            out.append({"name": " ".join(words).title(), "qty": runs[0][0] if runs else 1, "unit": unit or "pc"})
+            orig = {P.normalize(w): w for w in re.findall(r"[^\W\d_]+", d.get("heard") or "")}  # keep the spelling as said ("notebook", not "notebuk")
+            out.append({"name": " ".join(orig.get(w, w) for w in words).title(), "qty": runs[0][0] if runs else 1, "unit": unit or "pc"})
     return out
 
 
