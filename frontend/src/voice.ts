@@ -1,4 +1,6 @@
 import * as VP from './voiceprint'
+import { auth } from './api'
+import { toDeva } from './deva'
 
 // Chrome Web Speech API wrappers. Languages live here so new ones are one line each.
 export const LANGS = {
@@ -45,15 +47,39 @@ export function isEcho(heard: string, spoken: string) {
   return h.length > 0 && h.filter((w) => sp.has(w)).length / h.length >= 0.6
 }
 
+// Sarvam AI voice via our API (key stays on the server). null -> use the browser voice. Off for the session after a 503 (no key).
+let sarvamOff = false
+let playing: HTMLAudioElement | null = null
+/** Stop any voice now: the Sarvam clip and the browser voice. */
+export const stopSpeaking = () => { playing?.pause(); speechSynthesis.cancel() }
+const clips = new Map<string, string>() // spoken text -> blob URL, so repeated lines play instantly
+async function sarvam(text: string, lang: Lang): Promise<HTMLAudioElement | null> {
+  if (sarvamOff || !navigator.onLine) return null
+  let url = clips.get(lang + text)
+  if (!url) {
+    try {
+      const r = await fetch('/api/tts', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${auth.token()}` }, body: JSON.stringify({ text, lang }), signal: AbortSignal.timeout(6000) })
+      if (r.status === 503) sarvamOff = true
+      if (!r.ok) return null
+      url = URL.createObjectURL(await r.blob())
+      clips.set(lang + text, url)
+    } catch { return null }
+  }
+  return new Audio(url)
+}
+
 /** Speak; if `barge` is given, listen meanwhile and cut the voice the moment the user talks (not our echo).
  *  Resolves with what the user said over it ('' if nobody interrupted). */
 export async function speak(text: string, lang: Lang, barge?: (partial: string) => void): Promise<string> {
   const voices = await voicesReady
+  const said = lang === 'hinglish' ? toDeva(text) : text // Hindi voices read Roman Hinglish as English ("kya" -> "kay")
+  const clip = await sarvam(said, lang)
   return new Promise((resolve) => {
     let finished = false
     const done = (t = '') => { if (!finished) { finished = true; resolve(t) } }
-    if (!('speechSynthesis' in window)) return done()
+    if (!clip && !('speechSynthesis' in window)) return done()
     speechSynthesis.cancel()
+    const hush = () => { clip?.pause(); speechSynthesis.cancel() }
     let r: any = null // eslint-disable-line @typescript-eslint/no-explicit-any
     let user = ''
     let interrupted = false
@@ -66,7 +92,7 @@ export async function speak(text: string, lang: Lang, barge?: (partial: string) 
       r.onresult = (e: any) => { // eslint-disable-line @typescript-eslint/no-explicit-any
         const t = Array.from(e.results as ArrayLike<{ 0: { transcript: string } }>).map((x) => x[0].transcript).join(' ').trim()
         if (!interrupted && isEcho(t, text)) return
-        if (!interrupted) { interrupted = true; speechSynthesis.cancel() } // user is talking: stop speaking now
+        if (!interrupted) { interrupted = true; hush() } // user is talking: stop speaking now
         user = t
         barge(t)
       }
@@ -75,7 +101,13 @@ export async function speak(text: string, lang: Lang, barge?: (partial: string) 
       try { r.start() } catch { r = null }
     }
     const finish = () => { if (!interrupted) { try { r?.abort() } catch { /* not started */ } done() } }
-    const u = new SpeechSynthesisUtterance(text)
+    if (clip) {
+      playing?.pause(); playing = clip
+      clip.onended = clip.onerror = finish
+      clip.play().catch(finish)
+      return
+    }
+    const u = new SpeechSynthesisUtterance(said)
     u.lang = LANGS[lang].tts
     const v = pickVoice(voices, u.lang)
     if (v) { u.voice = v; u.lang = v.lang }

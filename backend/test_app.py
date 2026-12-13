@@ -100,3 +100,8 @@ def test_email_otp():
     assert a.post("/api/auth/signup", json={**body, "otp": code}).status_code == 201
     assert a.post("/api/auth/signup", json={**body, "otp": code}).status_code == 409  # used / taken
     assert a.post("/api/auth/otp", json={"email": "otp@test.in"}).status_code == 409  # email taken
+
+
+def test_tts_off_without_key():
+    assert TestClient(main.app).post("/api/tts", json={"text": "नमस्ते"}).status_code == 401
+    assert c.post("/api/tts", json={"text": "नमस्ते"}).status_code == 503  # no SARVAM_API_KEY: app falls back to the browser voice

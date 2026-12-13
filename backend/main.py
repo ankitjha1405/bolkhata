@@ -1,7 +1,7 @@
 import base64, contextvars, hashlib, hmac, json, os, secrets, sqlite3, time, urllib.request, uuid
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Response
 from pydantic import BaseModel, Field
 import parser as P
 import re
@@ -730,6 +730,29 @@ def _bill(c, sid, body: BillIn):
                       "say": T(f"Ho gaya! {_fmt(total)} rupaye {cust['name']} ke khate mein. Ab kul baaki {_fmt(cust['balance'])} rupaye.", f"Done! {_fmt(total)} rupees added to {cust['name']}'s account. Total due now {_fmt(cust['balance'])} rupees.")
                       if cust["balance"] >= 0 else T(f"Ho gaya! Advance se kata, {cust['name']} ka {_fmt(-cust['balance'])} rupaye advance bacha hai.", f"Done! Taken from the advance; {cust['name']} still has {_fmt(-cust['balance'])} rupees in advance.")}
     return out | {"status": "bill_saved", "say": T(f"Ho gaya! {_fmt(total)} rupaye cash. Stock update kar diya.", f"Done! {_fmt(total)} rupees cash. Stock updated.")}
+
+
+class TtsIn(BaseModel):
+    text: str = Field(min_length=1, max_length=600)
+    lang: str = Field("hinglish", pattern="^(hinglish|en)$")
+
+
+@app.post("/api/tts")
+def tts(body: TtsIn, sid: int = Depends(auth)):
+    """Sarvam AI voice (Bulbul). Login required so nobody else spends the key. 503 = not set up: the app uses the browser voice."""
+    key = os.getenv("SARVAM_API_KEY")
+    if not key:
+        raise HTTPException(503, "tts off")
+    req = urllib.request.Request("https://api.sarvam.ai/text-to-speech", method="POST",
+        headers={"api-subscription-key": key, "Content-Type": "application/json", "User-Agent": "bolkhata"},
+        data=json.dumps({"text": body.text, "language_code": "hi-IN" if body.lang == "hinglish" else "en-IN", "model": "bulbul:v3",
+                         "speaker": os.getenv("SARVAM_SPEAKER", "priya"), "output_audio_codec": "mp3"}).encode())
+    try:
+        audio = json.loads(urllib.request.urlopen(req, timeout=8).read())["audios"][0]
+    except Exception as ex:
+        print("sarvam tts failed:", getattr(ex, "read", lambda: ex)())
+        raise HTTPException(502, "tts failed")
+    return Response(base64.b64decode(audio), media_type="audio/mpeg", headers={"Cache-Control": "private, max-age=86400"})
 
 
 class TxIn(BaseModel):

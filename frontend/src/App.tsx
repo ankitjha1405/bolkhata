@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { api, auth, rs, when, type Shop, type Customer, type Dashboard, type Note, type Preview, type Tx, type Item, type Bill } from './api'
-import { LANGS, canListen, lastAlternatives, lastUnclear, listen, speak, wake, type Lang, type Listener } from './voice'
+import { LANGS, canListen, stopSpeaking, lastAlternatives, lastUnclear, listen, speak, wake, type Lang, type Listener } from './voice'
 import * as VP from './voiceprint'
 
 type Page = 'talk' | 'overview' | 'customers' | 'stock' | 'transactions' | 'notes' | 'settings'
@@ -559,7 +559,7 @@ function Assistant({ lang, onSaved, openCustomer, shopOpen, setShopOpen, startTi
     if (session.current === id) await handle(t, id)
   }
 
-  const stop = () => { session.current++; answer.current = null; barged.current = ''; listener.current?.stop(); speechSynthesis.cancel(); setPreview(null); setPhase('idle'); setBot(tr('Ruk gayi. Mic dabaiye aur dobara boliye.', 'Stopped. Tap the mic and speak again.')) }
+  const stop = () => { session.current++; answer.current = null; barged.current = ''; listener.current?.stop(); stopSpeaking(); setPreview(null); setPhase('idle'); setBot(tr('Ruk gayi. Mic dabaiye aur dobara boliye.', 'Stopped. Tap the mic and speak again.')) }
   const reply = (s: string) => (answer.current ? answer.current(s) : start(s))
   const busy = phase !== 'idle'
 
