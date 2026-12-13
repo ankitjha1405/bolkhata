@@ -14,9 +14,9 @@ h1 em{font-style:normal;color:var(--r)}.d h1 em{color:var(--g)}
 .foot{position:absolute;left:90px;right:90px;bottom:30px;display:flex;justify-content:space-between;align-items:center;font-family:'IBM Plex Mono';font-size:13px;color:var(--m);border-top:1px solid var(--l);padding-top:14px}
 .d .foot{color:#8C97AB;border-color:var(--n3)}
 .wm{font-family:Archivo;font-weight:900;font-size:19px;color:var(--n)}.d .wm{color:#fff}.wm i{font-style:normal;color:var(--r)}.d .wm i{color:var(--g)}
-.card{background:#fff;border-radius:20px;padding:26px 28px;box-shadow:0 2px 0 var(--l)}
+.card{background:#fff;border-radius:20px;padding:30px 32px;box-shadow:0 2px 0 var(--l)}
 .d .card{background:var(--n2);box-shadow:none}
-.card h3{font-size:22px;font-weight:700;line-height:1.2;margin-bottom:6px}.card p{font-size:17px;color:var(--m);line-height:1.4}.d .card p{color:#C3CBD8}
+.card h3{font-size:24px;font-weight:700;line-height:1.2;margin-bottom:6px}.card p{font-size:19px;color:var(--m);line-height:1.4}.d .card p{color:#C3CBD8}
 .num{font-family:Archivo;font-weight:900;font-size:60px;letter-spacing:-2px;line-height:1}
 .ic{width:54px;height:54px;border-radius:15px;display:flex;align-items:center;justify-content:center;font-size:27px;flex:none}
 .pill{display:inline-block;padding:6px 16px;border-radius:99px;font-weight:700;font-size:15px}
@@ -26,7 +26,7 @@ h1 em{font-style:normal;color:var(--r)}.d h1 em{color:var(--g)}
 .src{font-size:13px;color:var(--m);margin-top:14px}
 table{width:100%;border-collapse:separate;border-spacing:0;font-size:19px;background:#fff;border-radius:18px;overflow:hidden}
 th{font-weight:700;text-align:left;padding:16px 22px;font-size:16px;color:var(--m);border-bottom:2px solid var(--l)}
-td{padding:15px 22px;border-bottom:1px solid var(--l)}tr:last-child td{border:0}
+td{padding:19px 22px;border-bottom:1px solid var(--l)}tr:last-child td{border:0}
 .hl{background:var(--n);color:#fff!important;font-weight:700}th.hl{color:var(--g)!important}.y{color:var(--gr);font-weight:700}.x{color:#B8B0A0}
 .row{display:flex;gap:18px;align-items:flex-start}
 .chk li{list-style:none;font-size:19px;padding:9px 0 9px 34px;position:relative;border-bottom:1px dashed var(--l)}.chk li:before{content:"✓";position:absolute;left:0;color:var(--gr);font-weight:900}
@@ -196,6 +196,7 @@ td{padding:15px 22px;border-bottom:1px solid var(--l)}tr:last-child td{border:0}
   <div class="card row"><div class="ic" style="background:var(--r2)">🚚</div><div><h3>Distribution</h3><p>Door-to-door setup, then distributors who already visit every shop.</p></div></div>
  </div>
 </div>
+<div class="band" style="background:var(--n);color:#fff"><span class="pill" style="background:var(--g);color:var(--n)">Why voice wins</span>The entry is already spoken to the customer. BolKhata turns that sentence into the record: zero extra work.</div>
 <div class="foot"><span>Competitive edge &amp; adoption</span><span class="wm">BolKhata<i>.</i></span></div></div>
 
 <!-- 7 ADOPTION -->
@@ -213,6 +214,12 @@ td{padding:15px 22px;border-bottom:1px solid var(--l)}tr:last-child td{border:0}
  </div>
 </div>
 <div class="band" style="background:var(--g2)"><span class="pill" style="background:var(--n);color:#fff">Honest note</span>These are targets. The pilot has not started yet; the app is live and ready for it.</div>
+<div class="g4" style="margin-top:20px">
+ <div class="card" style="padding:20px 24px"><b>📈 Weekly active shops</b><p>shops entering at least 5 times a week</p></div>
+ <div class="card" style="padding:20px 24px"><b>🎙 Voice share</b><p>entries by voice vs typed</p></div>
+ <div class="card" style="padding:20px 24px"><b>✏️ Correction rate</b><p>entries fixed after "haan"</p></div>
+ <div class="card" style="padding:20px 24px"><b>🔁 30-day retention</b><p>shops still using it after a month</p></div>
+</div>
 <div class="foot"><span>Competitive edge &amp; adoption</span><span class="wm">BolKhata<i>.</i></span></div></div>
 
 <!-- 8 ARCHITECTURE -->
@@ -236,6 +243,9 @@ td{padding:15px 22px;border-bottom:1px solid var(--l)}tr:last-child td{border:0}
    <div style="background:var(--p);border-radius:12px;padding:14px 16px"><b>Same entry, 5 min</b> → warns</div>
    <div style="background:var(--p);border-radius:12px;padding:14px 16px"><b>Double tap</b> → saved once</div>
   </div>
+  <div style="font-family:'IBM Plex Mono';font-size:14px;letter-spacing:2px;color:var(--m);margin-top:24px">STACK</div>
+  <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px">
+   <span class="pill" style="background:#E3E7EF">React + Vite</span><span class="pill" style="background:#E3E7EF">Web Speech API</span><span class="pill" style="background:#E3E7EF">FastAPI</span><span class="pill" style="background:#E3E7EF">SQLite / Postgres</span><span class="pill" style="background:#E3E7EF">Docker</span><span class="pill" style="background:#E3E7EF">PWA offline</span></div>
  </div>
  <div style="flex:1;display:flex;flex-direction:column;gap:16px">
   <div class="card" style="background:var(--n);color:#fff"><h3 style="color:var(--g)">Built by us</h3><ul class="chk" style="margin-top:6px">
@@ -270,10 +280,11 @@ td{padding:15px 22px;border-bottom:1px solid var(--l)}tr:last-child td{border:0}
  <div class="card" style="display:grid;grid-template-columns:70px 1fr 1fr;gap:20px;align-items:center"><div class="num" style="color:var(--g);font-size:44px">?</div><h3>Who pays: shop or distributor?</h3><p>Test a small monthly fee vs a distributor-sponsored plan.</p></div>
  <div class="card" style="display:grid;grid-template-columns:70px 1fr 1fr;gap:20px;align-items:center"><div class="num" style="color:var(--g);font-size:44px">?</div><h3>Dialects beyond Hindi / Hinglish</h3><p>Add one language at a time; parser keywords are per language.</p></div>
 </div>
+<div class="band" style="background:var(--g);color:var(--n);font-weight:600"><span class="pill" style="background:var(--n);color:#fff">Next step</span>A 2-week pilot with real shops answers the first two questions.</div>
 <div class="foot"><span>Risks &amp; challenges</span><span class="wm">BolKhata<i>.</i></span></div></div>
 
 <!-- 11 CLOSE -->
-<div class="s d" style="padding-top:90px">
+<div class="s d" style="padding-top:120px">
  <div style="display:flex;gap:50px;align-items:center">
   <div style="flex:1">
    <div class="tag">Thank you</div>
@@ -285,7 +296,7 @@ td{padding:15px 22px;border-bottom:1px solid var(--l)}tr:last-child td{border:0}
   <div style="width:340px;height:340px;border-radius:50%;background:var(--n2);display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 26px rgba(215,168,61,.08),0 0 0 52px rgba(215,168,61,.04);margin-right:56px;flex:none">
    <div style="width:180px;height:180px;border-radius:50%;background:var(--g);color:var(--n);display:flex;align-items:center;justify-content:center"><svg width="86" height="86"><use href="#mic"/></svg></div></div>
  </div>
- <div class="g3" style="margin-top:56px">
+ <div class="g3" style="margin-top:80px">
   <div class="card"><b style="color:var(--g);font-size:20px">The problem</b><p>12–15M kirana shops keep udhaar on paper.</p></div>
   <div class="card"><b style="color:var(--g);font-size:20px">The product</b><p>Speak in Hindi/Hinglish, say "haan", done. Live today.</p></div>
   <div class="card"><b style="color:var(--g);font-size:20px">The plan</b><p>100-shop pilot, then grow shop to shop.</p></div>
