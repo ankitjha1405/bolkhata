@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
-import { api, auth, rs, when, type Shop, type Customer, type Dashboard, type Note, type Preview, type Tx, type Item, type Bill } from './api'
+import { api, auth, rs, when, type Shop, type Customer, type Dashboard, type Note, type Preview, type Tx, type Item, type Bill, type Suggest } from './api'
 import { LANGS, canListen, stopSpeaking, lastAlternatives, lastUnclear, listen, speak, wake, type Lang, type Listener } from './voice'
 import * as VP from './voiceprint'
 
@@ -81,14 +81,17 @@ export default function App() {
   )
 }
 
+const SHOP_TYPES: [string, string, string][] = [['kirana', 'Kirana / General store', 'Kirana / General store'], ['sabzi', 'Sabzi aur phal', 'Vegetables & fruits'],
+  ['dairy', 'Doodh, dairy aur bakery', 'Dairy & bakery'], ['stationery', 'Stationery', 'Stationery'], ['paan', 'Paan, chai aur snacks', 'Paan, tea & snacks'], ['other', 'Kuch aur', 'Something else']]
+
 function Login({ done }: { done: (token: string, shop: Shop) => void }) {
   const tr = useT()
   const [mode, setMode] = useState<'login' | 'signup'>('login')
-  const [f, setF] = useState({ shop_name: '', owner: '', phone: '', pin: '', pin2: '', email: '', otp: '', demo: false })
+  const [f, setF] = useState({ shop_name: '', owner: '', phone: '', pin: '', pin2: '', email: '', otp: '', demo: false, shop_type: '', staff: '', daily_customers: '' })
   const [sent, setSent] = useState('') // email the OTP went to
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
-  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value })
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target instanceof HTMLInputElement && e.target.type === 'checkbox' ? e.target.checked : e.target.value })
   const submit = async (e: React.FormEvent) => {
     e.preventDefault(); setErr('')
     if (mode === 'signup' && f.pin !== f.pin2) return setErr(tr('Dono PIN ek jaise nahi hain.', 'The two PINs do not match.'))
@@ -99,7 +102,7 @@ function Login({ done }: { done: (token: string, shop: Shop) => void }) {
         setSent(f.email); setF({ ...f, otp: o.dev_code || '' })
       } else {
         const r = mode === 'login' ? await api.login(f.phone, f.pin)
-          : await api.signup({ shop_name: f.shop_name, owner: f.owner || undefined, phone: f.phone, pin: f.pin, email: f.email, otp: f.otp, demo: f.demo })
+          : await api.signup({ shop_name: f.shop_name, owner: f.owner || undefined, phone: f.phone, pin: f.pin, email: f.email, otp: f.otp, demo: f.demo, shop_type: f.shop_type, staff: f.staff, daily_customers: f.daily_customers })
         done(r.token, r.shop)
       }
     } catch (e) { setErr((e as Error).message) }
@@ -114,6 +117,23 @@ function Login({ done }: { done: (token: string, shop: Shop) => void }) {
         <h1 className="font-display text-[24px] font-extrabold text-navy">{mode === 'login' ? tr('Login karein', 'Log in') : tr('Naya khata banaiye', 'Create an account')}</h1>
         {mode === 'signup' && <>
           <label className="grid gap-1 text-sm text-muted">{tr('Dukaan ka naam', 'Shop name')}<input required maxLength={80} className={cls} value={f.shop_name} onChange={set('shop_name')} autoComplete="organization" /></label>
+          <label className="grid gap-1 text-sm text-muted">{tr('Dukaan kis cheez ki hai?', 'What kind of shop?')}
+            <select required className={cls} value={f.shop_type} onChange={set('shop_type')}>
+              <option value="" disabled>{tr('Chuniye', 'Choose')}</option>
+              {SHOP_TYPES.map(([id, h, e]) => <option key={id} value={id}>{tr(h, e)}</option>)}
+            </select></label>
+          <div className="grid grid-cols-2 gap-3">
+            <label className="grid gap-1 text-sm text-muted">{tr('Kitne log app chalayenge?', 'People using the app')}
+              <select required className={cls} value={f.staff} onChange={set('staff')}>
+                <option value="" disabled>{tr('Chuniye', 'Choose')}</option>
+                {[['1', tr('Sirf main', 'Just me')], ['2', '2'], ['3-5', '3–5'], ['6+', '6+']].map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+              </select></label>
+            <label className="grid gap-1 text-sm text-muted">{tr('Roz kitne grahak?', 'Customers a day')}
+              <select required className={cls} value={f.daily_customers} onChange={set('daily_customers')}>
+                <option value="" disabled>{tr('Chuniye', 'Choose')}</option>
+                {['<20', '20-50', '50-100', '100+'].map((v) => <option key={v} value={v}>{v.replace('-', '–')}</option>)}
+              </select></label>
+          </div>
           <label className="grid gap-1 text-sm text-muted">{tr('Aapka naam (optional)', 'Your name (optional)')}<input maxLength={80} className={cls} value={f.owner} onChange={set('owner')} autoComplete="name" /></label>
         </>}
         <label className="grid gap-1 text-sm text-muted">{tr('Mobile number', 'Mobile number')}<input required inputMode="tel" autoComplete="tel" className={cls} placeholder="98765 43210" value={f.phone} onChange={set('phone')} /></label>
@@ -205,7 +225,7 @@ function Ledger({ shop: me, logout, lang, setLang, autoOpen }: { shop: Shop | nu
           {page === 'customers' && (openCustomer
             ? <CustomerDetail id={openCustomer} tick={tick} back={() => setOpenCustomer(null)} onStart={talk} onSaved={refresh} />
             : <Customers tick={tick} open={setOpenCustomer} onCreated={refresh} total={dash?.total_outstanding} onStart={talk} />)}
-          {page === 'stock' && <Stock />}
+          {page === 'stock' && <Stock lang={lang} />}
           {page === 'transactions' && <Transactions tick={tick} onStart={talk} />}
           {page === 'settings' && <Settings me={me} logout={logout} lang={lang} setLang={setLang} shopOpen={shopOpen} busy={shopBusy} onClose={() => shop('close')} />}
         </div>
@@ -867,9 +887,26 @@ function CustomerDetail({ id, tick, back, onStart, onSaved }: { id: number; tick
   )
 }
 
-function Stock() {
+function Stock({ lang }: { lang: Lang }) {
   const tr = useT()
   const [list, setList] = useState<Item[]>([])
+  const [cat, setCat] = useState<{ shop_type: string | null; items: Suggest[] } | null>(null)
+  const [qty, setQty] = useState<Record<string, string>>({})
+  const [said, setSaid] = useState('')
+  const [msg, setMsg] = useState('')
+  const [mic, setMic] = useState(false)
+  const loadCat = () => api.catalog().then(setCat)
+  useEffect(() => { void loadCat() }, [])
+  const addStock = async (b: { text?: string; lines?: { name: string; qty: number }[] }) => {
+    setMsg('')
+    try { const r = await api.addStock(b); setList(r.items); setQty({}); setSaid(''); setMsg(r.say); void speak(r.say, lang); void loadCat() } catch (x) { setMsg((x as Error).message) }
+  }
+  const talkStock = async () => {
+    setMic(true); setSaid('')
+    try { const t = await listen(lang, setSaid, () => {}, 0); if (t) await addStock({ text: t }) } catch { setMsg(tr('Mic nahi chala. Neeche likh dijiye.', "Mic didn't work. Type below instead.")) }
+    setMic(false)
+  }
+  const typed = Object.entries(qty).filter(([, v]) => +v > 0).map(([name, v]) => ({ name, qty: +v }))
   const blank = { name: '', aliases: '', unit: 'pc' as Item['unit'], price: '', stock: '' }
   const [f, setF] = useState(blank)
   const [edit, setEdit] = useState<number | undefined>()
@@ -885,6 +922,29 @@ function Stock() {
   const units: [Item['unit'], string][] = [['pc', tr('piece', 'piece')], ['packet', 'packet'], ['kg', 'kilo'], ['litre', 'litre'], ['dozen', tr('darjan', 'dozen')]]
   return (
     <div className="flex flex-col gap-5">
+      {cat && !cat.shop_type && (
+        <div className="card p-4">
+          <div className="mb-2 font-display font-bold text-navy">{tr('Aapki dukaan kis cheez ki hai? Uske hisaab se saaman ki list dikhayenge.', "What kind of shop is it? We'll show a ready item list for it.")}</div>
+          <div className="flex flex-wrap gap-2">{SHOP_TYPES.map(([id, h, e]) => <button key={id} onClick={async () => { await api.setShopType(id); void loadCat() }} className="btn-line">{tr(h, e)}</button>)}</div>
+        </div>
+      )}
+      {(cat?.items.length || 0) > 0 && (
+        <div className="card p-4">
+          <div className="font-display text-lg font-bold text-navy">{tr('Aapki dukaan ka saaman', 'Items for your shop')}</div>
+          <p className="mb-3 text-sm text-muted">{tr('Bas maatra boliye, jaise "aloo 20 kilo, maggi 48". Ya neeche likhiye.', 'Just say the quantities, like "potatoes 20 kilo, Maggi 48". Or type them below.')}</p>
+          <button onClick={talkStock} disabled={mic} className="btn-red mb-2 flex h-12 w-full items-center justify-center gap-2"><Icon n="talk" className="size-5" />{mic ? tr('Sun rahi hoon…', 'Listening…') : tr('Bolke stock jodo', 'Speak the stock')}</button>
+          {said && <p className="mb-2 text-center text-muted">“{said}”</p>}
+          <ul className="max-h-[50vh] overflow-y-auto">{cat!.items.map((s) => (
+            <li key={s.name} className="flex items-center justify-between gap-3 border-b border-line py-2">
+              <span><b>{s.name}</b> <span className="text-sm text-muted">{rs(s.price)}/{s.unit}</span></span>
+              <input inputMode="decimal" type="number" min={0} step="any" aria-label={`${s.name} ${tr('maatra', 'quantity')}`} placeholder={s.unit}
+                className="h-10 w-24 rounded-[10px] border border-line bg-white px-2 text-right" value={qty[s.name] || ''} onChange={(e) => setQty({ ...qty, [s.name]: e.target.value })} />
+            </li>))}</ul>
+          {typed.length > 0 && <button onClick={() => addStock({ lines: typed })} className="btn-red mt-3 h-11 w-full">{tr(`${typed.length} saaman stock mein jodo`, `Add ${typed.length} items to stock`)}</button>}
+          <p className="mt-2 text-xs text-muted">{tr('Daam andaaze se hain, jodne ke baad badal sakte hain.', 'Prices are rough guesses; edit them after adding.')}</p>
+        </div>
+      )}
+      {msg && <p role="status" className="rounded-xl bg-mist p-3 text-navy">{msg}</p>}
       <form onSubmit={submit} className="card grid gap-3 p-4 sm:grid-cols-2">
         <label className="grid gap-1 text-sm text-muted">{tr('Saaman ka naam', 'Item name')}<input required maxLength={60} className={cls} placeholder="Aloo" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
         <label className="grid gap-1 text-sm text-muted">{tr('Dusre naam (optional)', 'Other names (optional)')}<input maxLength={200} className={cls} placeholder="aalu, potato" value={f.aliases} onChange={(e) => setF({ ...f, aliases: e.target.value })} /></label>

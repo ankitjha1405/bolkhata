@@ -365,15 +365,16 @@ def _ikey(s: str) -> str:
     return re.sub(r"(.)\1+", r"\1", loose(s))
 
 
-def find_items(t: str, inv: list[dict]):
-    """t: normalized text. inv: [{id, name, aliases}]. -> ([{id, qty, spoken_unit}], unused word list). Longest name wins."""
+def find_items(t: str, inv: list[dict], after: bool = False):
+    """t: normalized text. inv: [{id, name, aliases}]. -> ([{id, qty}], unused word list). Longest name wins.
+    after=True (stock talk, "aloo 20 kilo, maggi 48"): quantity after the name first, else before it."""
     ws, cands = re.sub(r"(\d)([a-z])", r"\1 \2", t).split(), []
     for it in inv:
         names = [n for n in [it["name"], *(it.get("aliases") or "").split(",")] if n.strip()]
         keys = {normalize(n) for n in names} | {normalize(n).split()[0] for n in names if len(normalize(n).split()) > 1}
         for k in keys:
             L, key = len(k.split()), _ikey(k)
-            if len(key) < 3:
+            if len(k.replace(" ", "")) < 3 or not key:
                 continue
             for i in range(len(ws) - L + 1):
                 w = " ".join(ws[i:i + L])
@@ -382,12 +383,21 @@ def find_items(t: str, inv: list[dict]):
                 s = SequenceMatcher(None, _ikey(w), key).ratio()
                 if s >= 0.8:
                     cands.append((L, s, i, it))
-    used, found = set(), []
+    used, found, all_runs = set(), [], _runs(" ".join(ws))
     for L, s, i, it in sorted(cands, key=lambda x: (-x[0], -x[1])):
         span = set(range(i, i + L))
         if span & used:
             continue
         used |= span
+        nxt = next((r for r in all_runs if r[1] == i + L and not set(range(r[1], r[2])) & used), None) if after else None
+        if nxt:
+            qty, end = nxt[0], nxt[2]
+            unit = ws[end] if end < len(ws) and ws[end] in _UNITS | _GRAM else None
+            end += 1 if unit else 0
+            qty = qty / 1000 if unit in _GRAM else qty * 0.25 if unit in _PAV else qty
+            used |= set(range(i + L, end))
+            found.append((i, {"id": it["id"], "qty": round(qty, 3)}))
+            continue
         j, unit, qty = i - 1, None, None
         if j >= 0 and ws[j] in _UNITS | _GRAM:
             unit, j = ws[j], j - 1

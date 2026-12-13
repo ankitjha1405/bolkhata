@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi import Depends, FastAPI, Header, HTTPException, Response
 from pydantic import BaseModel, Field
 import parser as P
+import catalog as K
 import re
 
 # shortcut: on Vercel with no Postgres, SQLite in /tmp resets on cold start; set DATABASE_URL (Neon) for real persistence
@@ -98,7 +99,7 @@ def init():
         """)
         # columns added after launch; rows from before login stay hidden (shop_id NULL)
         added = [(t, "shop_id", "INTEGER REFERENCES shops(id)") for t in ("customers", "shop_days", "notes")]
-        added += [("customers", "title", "TEXT"), ("customers", "relation", "TEXT"), ("shops", "email", "TEXT")]
+        added += [("customers", "title", "TEXT"), ("customers", "relation", "TEXT"), ("shops", "email", "TEXT"), ("shops", "shop_type", "TEXT"), ("shops", "staff", "TEXT"), ("shops", "daily_customers", "TEXT")]
         for t, col, typ in added:
             if PG_URL:
                 c.execute(f"ALTER TABLE {t} ADD COLUMN IF NOT EXISTS {col} {typ}")
@@ -191,6 +192,9 @@ class SignupIn(BaseModel):
     pin: str = Field(pattern=r"^\d{4,6}$")
     email: str = Field(max_length=120)
     otp: str = Field(max_length=6)
+    shop_type: str | None = Field(None, pattern="^(" + "|".join(K.TYPES) + ")$")
+    staff: str | None = Field(None, pattern=r"^(1|2|3-5|6\+)$")  # people who will use the app
+    daily_customers: str | None = Field(None, pattern=r"^(<20|20-50|50-100|100\+)$")
     demo: bool = False  # fill with sample customers to try the app
 
 
@@ -200,7 +204,8 @@ class LoginIn(BaseModel):
 
 
 def _shop_out(r):
-    return {"id": r["id"], "name": r["name"], "owner": r["owner"], "phone": r["phone"]}
+    return {"id": r["id"], "name": r["name"], "owner": r["owner"], "phone": r["phone"],
+            "shop_type": r["shop_type"], "staff": r["staff"], "daily_customers": r["daily_customers"]}
 
 
 # ---- email OTP: verify the email once, at signup ----
@@ -284,8 +289,9 @@ def signup(body: SignupIn):
     if tries:  # raised after the with-block so the try count is committed
         raise HTTPException(400, T("OTP galat hai.", "Wrong code."))
     with db() as c:
-        sid = c.execute("INSERT INTO shops(name,owner,phone,pin_hash,created_at,email) VALUES(?,?,?,?,?,?) RETURNING id",
-                        (body.shop_name.strip(), (body.owner or "").strip() or None, phone, _hash_pin(body.pin), now(), email)).fetchone()[0]
+        sid = c.execute("INSERT INTO shops(name,owner,phone,pin_hash,created_at,email,shop_type,staff,daily_customers) VALUES(?,?,?,?,?,?,?,?,?) RETURNING id",
+                        (body.shop_name.strip(), (body.owner or "").strip() or None, phone, _hash_pin(body.pin), now(), email,
+                         body.shop_type, body.staff, body.daily_customers)).fetchone()[0]
         if body.demo:
             seed(c, sid)
         shop = c.execute("SELECT * FROM shops WHERE id=?", (sid,)).fetchone()
@@ -627,6 +633,62 @@ def delete_item(iid: int, sid: int = Depends(auth)):
     with db() as c:
         c.execute("DELETE FROM inventory WHERE id=? AND shop_id=?", (iid, sid))
         return {"ok": True}
+
+
+class ProfileIn(BaseModel):
+    shop_type: str = Field(pattern="^(" + "|".join(K.TYPES) + ")$")
+
+
+@app.post("/api/shop/profile")
+def set_profile(body: ProfileIn, sid: int = Depends(auth)):
+    with db() as c:
+        c.execute("UPDATE shops SET shop_type=? WHERE id=?", (body.shop_type, sid))
+        return _shop_out(c.execute("SELECT * FROM shops WHERE id=?", (sid,)).fetchone())
+
+
+@app.get("/api/catalog")
+def get_catalog(sid: int = Depends(auth)):
+    """Suggested items for this shop type that are not in the stock list yet."""
+    with db() as c:
+        st = c.execute("SELECT shop_type FROM shops WHERE id=?", (sid,)).fetchone()[0]
+        have = {P.loose(i["name"]) for i in _items(c, sid)}
+        return {"shop_type": st, "types": [{"id": k, "label": T(*v)} for k, v in K.TYPES.items()],
+                "items": [x for x in K.catalog(st) if P.loose(x["name"]) not in have]}
+
+
+class StockLine(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+    qty: float = Field(gt=0, le=1_000_000)
+
+
+class StockIn(BaseModel):
+    text: str = Field("", max_length=1000)  # spoken: "aloo 20 kilo, maggi 48"
+    lines: list[StockLine] = Field(default_factory=list, max_length=200)  # typed on the list
+
+
+@app.post("/api/stock/add")
+def add_stock(body: StockIn, sid: int = Depends(auth)):
+    """Add quantities to the stock list. Items from the shop-type list are created on first use with the suggested price."""
+    with db() as c:
+        st = c.execute("SELECT shop_type FROM shops WHERE id=?", (sid,)).fetchone()[0]
+        have = {P.loose(i["name"]): i for i in _items(c, sid)}
+        pool = list(have.values()) + [x | {"id": "new:" + x["name"]} for x in K.catalog(st) if P.loose(x["name"]) not in have]
+        by = {str(x["id"]): x for x in pool}
+        want = [(by[str(f["id"])], f["qty"]) for f in P.find_items(P.normalize(body.text), pool, after=True)[0]] if body.text.strip() else []
+        for l in body.lines:
+            x = have.get(P.loose(l.name)) or next((p for p in pool if P.loose(p["name"]) == P.loose(l.name)), None)
+            if x:
+                want.append((x, l.qty))
+        if not want:
+            raise HTTPException(422, T("Koi saaman samajh nahi aaya. Jaise boliye: aloo 20 kilo, maggi 48.", "No items understood. Say it like: potatoes 20 kilo, Maggi 48."))
+        done = []
+        for x, q in want:
+            if str(x["id"]).startswith("new:"):
+                x["id"] = c.execute("INSERT INTO inventory(shop_id,name,aliases,unit,price,stock,created_at) VALUES(?,?,?,?,?,0,?) RETURNING id",
+                                    (sid, x["name"], x["aliases"], x["unit"], x["price"], now())).fetchone()[0]
+            c.execute("UPDATE inventory SET stock=stock+? WHERE id=? AND shop_id=?", (q, x["id"], sid))
+            done.append(f"{x['name']} {_q(q, x['unit'])}")
+        return {"items": _items(c, sid), "say": T(f"Stock mein jod diya: {', '.join(done)}.", f"Added to stock: {', '.join(done)}.")}
 
 
 def _q(qty, unit):

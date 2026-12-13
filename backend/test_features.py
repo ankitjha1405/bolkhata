@@ -170,3 +170,22 @@ def test_inventory_bill():
     assert "bacha" in c.post("/api/transactions/preview", json={"text": "aloo kitna bacha hai"}).json()["say"]
     # other shops can't see or edit
     assert c.post(f"/api/inventory/{inv['Aloo']['id']}", json={"name": "Aloo", "unit": "kg", "price": 30}, headers={"Authorization": "Bearer junk"}).status_code == 401
+
+
+def test_onboarding_catalog_stock():
+    a = TestClient(main.app)
+    r = su(a, {"shop_name": "Sabzi", "phone": "9000000444", "pin": "1234", "shop_type": "sabzi", "staff": "2", "daily_customers": "50-100"})
+    assert r.status_code == 201 and r.json()["shop"]["shop_type"] == "sabzi"
+    assert su(a, {"shop_name": "X", "phone": "9000000445", "pin": "1234", "shop_type": "casino"}).status_code == 422
+    a.headers["Authorization"] = "Bearer " + r.json()["token"]
+    cat = a.get("/api/catalog").json()
+    assert cat["shop_type"] == "sabzi" and any(i["name"] == "Tamatar" for i in cat["items"])
+    r = a.post("/api/stock/add", json={"text": "tamatar 20 kilo, aloo 50 kilo aur 2 darjan kela"}).json()
+    got = {i["name"]: i["stock"] for i in r["items"]}
+    assert got == {"Tamatar": 20, "Aloo": 50, "Kela": 2}
+    a.post("/api/stock/add", json={"lines": [{"name": "Tamatar", "qty": 5}, {"name": "Palak", "qty": 10}]})
+    got = {i["name"]: i["stock"] for i in a.get("/api/inventory").json()}
+    assert got["Tamatar"] == 25 and got["Palak"] == 10
+    assert not any(i["name"] == "Tamatar" for i in a.get("/api/catalog").json()["items"])  # added items leave the suggestions
+    assert a.post("/api/stock/add", json={"text": "kuch nahi"}).status_code == 422
+    assert a.post("/api/shop/profile", json={"shop_type": "dairy"}).json()["shop_type"] == "dairy"
