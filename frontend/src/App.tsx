@@ -379,7 +379,7 @@ function Overview({ dash, seeAll, onStart }: { dash: Dashboard | null; seeAll: (
   )
 }
 
-function Assistant({ lang, onSaved, openCustomer, shopOpen, setShopOpen, startTick = 0 }: { lang: Lang; onSaved: () => void; openCustomer: (id: number) => void; shopOpen: boolean | null; setShopOpen: (o: boolean) => void; startTick?: number }) {
+function Assistant({ lang, onSaved, openCustomer, setShopOpen, startTick = 0 }: { lang: Lang; onSaved: () => void; openCustomer: (id: number) => void; shopOpen: boolean | null; setShopOpen: (o: boolean) => void; startTick?: number }) {
   const tr = useT()
   const NUDGE = tr('Kya aap kuch entry karna chahte hain? Bataiye.', 'Do you want to make an entry? Go ahead.')
   const NOT_OWNER = tr('Yeh awaaz maalik ki nahi lagti. Sirf maalik entry kar sakte hain.', "This doesn't sound like the owner. Only the owner can make entries.")
@@ -558,7 +558,8 @@ function Assistant({ lang, onSaved, openCustomer, shopOpen, setShopOpen, startTi
   }
 
   const stop = () => { session.current++; answer.current = null; barged.current = ''; listener.current?.stop(); stopSpeaking(); setPreview(null); setPhase('idle'); setBot(tr('Ruk gayi. Mic dabaiye aur dobara boliye.', 'Stopped. Tap the mic and speak again.')) }
-  const reply = (s: string) => (answer.current ? answer.current(s) : start(s))
+  // a reply that arrives while BolKhata is still talking (typed or tapped) is kept for the question it is answering, not treated as a new entry
+  const reply = (s: string) => (answer.current ? answer.current(s) : phase !== 'idle' ? void (barged.current = s) : start(s))
   const busy = phase !== 'idle'
 
   useEffect(() => { if (startTick && phase === 'idle') void start() }, [startTick]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -608,7 +609,7 @@ function Assistant({ lang, onSaved, openCustomer, shopOpen, setShopOpen, startTi
             </div>
             <div className={`font-mono text-[44px] font-bold leading-none tracking-[-0.02em] md:text-[56px] ${g.text}`}>{g.sign}{rs(preview.amount!)}</div>
             <dl className="flex flex-col border-t-2 border-ink">
-              <div className="flex justify-between border-b border-line py-3"><dt className="text-muted">{tr('Grahak', 'Customer')}</dt><dd className="font-semibold">{preview.customer?.name ?? preview.name}{preview.status === 'new_customer' && <span className="tag ml-2 bg-mist text-navy">{tr('NAYA', 'NEW')}</span>}</dd></div>
+              <div className="flex justify-between border-b border-line py-3"><dt className="text-muted">{tr('Grahak', 'Customer')}</dt><dd className="font-semibold capitalize">{preview.customer?.name ?? preview.name}{preview.status === 'new_customer' && <span className="tag ml-2 bg-mist text-navy">{tr('NAYA', 'NEW')}</span>}</dd></div>
               {preview.customer && <div className="flex justify-between border-b border-line py-3"><dt className="text-muted">{tr('Baaki', 'Due')}</dt><dd className="font-mono">{rs(preview.customer.balance)} → <b>{rs(preview.new_balance!)}</b></dd></div>}
               <div className="flex justify-between pt-3"><dt className="text-muted">{tr('Note', 'Note')}</dt><dd>{preview.items || '—'}</dd></div>
             </dl>
@@ -668,7 +669,6 @@ function Assistant({ lang, onSaved, openCustomer, shopOpen, setShopOpen, startTi
       )}
 
       <div className="flex w-full flex-wrap items-center justify-center gap-2">
-        {shopOpen && <button disabled={busy} onClick={() => start(tr('kya bhool raha hoon', 'what am I forgetting'))} className="chip border-navy text-navy hover:bg-mist disabled:opacity-50">🤔 {tr('Kya bhool raha hoon?', 'What am I forgetting?')}</button>}
         {micOk && <label className="chip flex cursor-pointer items-center gap-2 border-line bg-white text-navy">
           <input type="checkbox" checked={handsFree} onChange={(e) => setHandsFree(e.target.checked)} className="size-4 accent-[#202C43]" />
           Hands-free “Bol Khata”{handsFree && phase === 'idle' ? tr(' · sun rahi hoon', ' · listening') : ''}

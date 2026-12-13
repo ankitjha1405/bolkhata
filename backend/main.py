@@ -802,7 +802,7 @@ def remind_send(cid: int, body: RemindIn, sid: int = Depends(auth)):
         cust = customers(c, sid, cid)
         if not cust:
             raise HTTPException(404, T("Grahak nahi mila", "Customer not found"))
-        return _send_reminder(c, sid, cust[0], body.channel)
+        return _send_reminder(c, sid, cust[0], body.channel, since=None)  # the shopkeeper asked for this one: always send
 
 
 @app.post("/api/remind/all")
