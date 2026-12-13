@@ -498,6 +498,13 @@ def _llm(text: str, names: list[str], recent: str | None = None) -> dict | None:
 
 @app.post("/api/transactions/preview")
 def preview(body: PreviewIn, sid: int = Depends(auth)):
+    """Reply in the language the shopkeeper just spoke (English or Hindi/Hinglish); undecided ('500', 'ok') keeps the app language."""
+    if (l := P.spoken_lang(body.text)):
+        LANG.set(l)
+    return _preview(body, sid) | {"lang": LANG.get()}
+
+
+def _preview(body: PreviewIn, sid: int):
     """Parse speech, validate, and return what WOULD be saved. Never writes."""
     with db() as c:
         cs = customers(c, sid)

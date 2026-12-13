@@ -2,6 +2,7 @@ export type Customer = { id: number; name: string; title: string | null; relatio
 export type Tx = { id: number; customer_id: number; customer_name: string; type: 'CREDIT' | 'PAYMENT'; amount: number; description: string | null; created_at: string; spoken?: string | null }
 export type Dashboard = { today_cash_sales?: number; today_credit: number; today_payments: number; total_outstanding: number; customer_count: number; recent: Tx[] }
 export type Preview = {
+  lang?: 'en' | 'hinglish'
   status: 'confirm' | 'new_customer' | 'ambiguous' | 'missing_amount' | 'missing_customer' | 'invalid_amount' | 'unclear' | 'unknown_customer' | 'answer' | 'multi' | 'remind' | 'remind_all' | 'missing_intent' | 'shop' | 'noted'
   intent: string; name: string | null; amount: number | null; say: string; heard: string; items?: string | null
   customer?: Customer; matches?: Customer[]; new_balance?: number; duplicate?: boolean; risk?: string | null; link?: string; action?: 'open' | 'close'
@@ -17,11 +18,14 @@ export const auth = {
   set: (t: string | null) => { try { if (t) localStorage.setItem(TOKEN, t); else localStorage.removeItem(TOKEN) } catch { /* private mode */ } },
 }
 
+/** Language of the current voice conversation (set from what the shopkeeper last spoke); null = app language. */
+export const talk = { lang: null as 'en' | 'hinglish' | null }
+
 async function call<T>(path: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = body === undefined ? {} : { 'Content-Type': 'application/json' }
   const t = auth.token()
   if (t) headers.Authorization = `Bearer ${t}`
-  try { if (localStorage.getItem('lang') === 'en') headers['X-Lang'] = 'en' } catch { /* private mode */ } // server replies in the app language
+  try { if ((talk.lang ?? localStorage.getItem('lang')) === 'en') headers['X-Lang'] = 'en' } catch { /* private mode */ } // server replies in the app language
   const r = await fetch(`/api${path}`, body === undefined ? { headers } : { method: 'POST', headers, body: JSON.stringify(body) })
   if (r.status === 401 && t && !path.startsWith('/auth/')) { auth.set(null); location.reload() } // session expired: back to login
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail?.toString() || `Server error ${r.status}`)

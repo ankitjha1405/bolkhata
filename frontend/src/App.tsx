@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
-import { api, auth, rs, when, type Shop, type Customer, type Dashboard, type Preview, type Reminder, type Tx } from './api'
+import { api, auth, talk, rs, when, type Shop, type Customer, type Dashboard, type Preview, type Reminder, type Tx } from './api'
 import { LANGS, canListen, stopSpeaking, lastAlternatives, lastUnclear, listen, speak, wake, type Lang, type Listener } from './voice'
 import * as VP from './voiceprint'
 
@@ -386,7 +386,8 @@ function Overview({ dash, seeAll, onStart }: { dash: Dashboard | null; seeAll: (
 }
 
 function Assistant({ lang, onSaved, openCustomer, setShopOpen, startTick = 0 }: { lang: Lang; onSaved: () => void; openCustomer: (id: number) => void; shopOpen: boolean | null; setShopOpen: (o: boolean) => void; startTick?: number }) {
-  const tr = useT()
+  const appTr = useT()
+  const tr: Tr = (h, e) => (talk.lang ? (talk.lang === 'en' ? e : h) : appTr(h, e)) // reply in the language just spoken
   const NUDGE = tr('Kya aap kuch entry karna chahte hain? Bataiye.', 'Do you want to make an entry? Go ahead.')
   const NOT_OWNER = tr('Yeh awaaz maalik ki nahi lagti. Sirf maalik entry kar sakte hain.', "This doesn't sound like the owner. Only the owner can make entries.")
   const [phase, setPhase] = useState<Phase>('idle')
@@ -408,7 +409,7 @@ function Assistant({ lang, onSaved, openCustomer, setShopOpen, startTick = 0 }: 
   const barged = useRef('') // what the user said while BolKhata was talking; becomes the next answer
   const say = async (text: string) => {
     setBot(text); setPhase('speaking')
-    const t = await speak(text, lang, micOk ? (partial) => { setPhase('listening'); setHeard(partial) } : undefined)
+    const t = await speak(text, talk.lang ?? lang, micOk ? (partial) => { setPhase('listening'); setHeard(partial) } : undefined)
     if (t) barged.current = t
   }
 
@@ -416,13 +417,13 @@ function Assistant({ lang, onSaved, openCustomer, setShopOpen, startTick = 0 }: 
     setPhase('listening'); setHeard('')
     listen(lang, setHeard, (l) => (listener.current = l), silenceMs)
       .then(async (t) => {
-        if (!t && lastUnclear) { setBot(tr('Saaf sunai nahi diya, shor bahut hai. Dobara boliye.', "Couldn't hear clearly, too much noise. Please say it again.")); await speak(tr('Saaf sunai nahi diya. Dobara boliye.', "Couldn't hear clearly. Please say it again."), lang); return hear(silenceMs, onSilence) }
+        if (!t && lastUnclear) { setBot(tr('Saaf sunai nahi diya, shor bahut hai. Dobara boliye.', "Couldn't hear clearly, too much noise. Please say it again.")); await speak(tr('Saaf sunai nahi diya. Dobara boliye.', "Couldn't hear clearly. Please say it again."), talk.lang ?? lang); return hear(silenceMs, onSilence) }
         if (!t) {
           if (++silentListens >= 2) setBot(tr('Mic se awaaz nahi aa rahi. Earphone sirf isi device se jodiye, ya Chrome mein sahi mic chuniye.', "No sound from the mic. Connect your earphones to this device only, or pick the right mic in Chrome."))
           return onSilence ? onSilence() : setPhase('waiting')
         }
         silentListens = 0
-        if (!ownerSaid(t)) { await speak(NOT_OWNER, lang); setBot(NOT_OWNER); return hear(silenceMs, onSilence) }
+        if (!ownerSaid(t)) { await speak(NOT_OWNER, talk.lang ?? lang); setBot(NOT_OWNER); return hear(silenceMs, onSilence) }
         answer.current?.(t)
       })
       .catch((e) => { if (e.message === 'not-allowed') setMicOk(false); else setBot(tr(`Mic band ho gaya (${e.message}). Mic dobara dabaiye.`, `The mic stopped (${e.message}). Tap the mic again.`)); setPhase('waiting') })
@@ -435,7 +436,7 @@ function Assistant({ lang, onSaved, openCustomer, setShopOpen, startTick = 0 }: 
     if (barged.current) { // user already answered over us
       const b = barged.current; barged.current = ''
       if (ownerSaid(b)) return answer.current(b)
-      setBot(NOT_OWNER); void speak(NOT_OWNER, lang).then(() => (useMic ? hear(silenceMs, onSilence) : setPhase('waiting'))); return
+      setBot(NOT_OWNER); void speak(NOT_OWNER, talk.lang ?? lang).then(() => (useMic ? hear(silenceMs, onSilence) : setPhase('waiting'))); return
     }
     if (useMic) hear(silenceMs, onSilence); else setPhase('waiting')
   })
@@ -462,6 +463,7 @@ function Assistant({ lang, onSaved, openCustomer, setShopOpen, startTick = 0 }: 
     }
     if (session.current !== id) return
     text = p.heard; setHeard(text)
+    if (p.lang) talk.lang = p.lang
     if (p.status === 'noted') onSaved()
     if (p.customer) talkMemory.customer = p.customer.id
     setPreview(p)

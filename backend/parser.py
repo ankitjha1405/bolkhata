@@ -4,8 +4,8 @@ import re
 from difflib import SequenceMatcher
 
 # --- Devanagari -> Latin, just good enough to match names and keywords ---
-_V = {"अ": "a", "आ": "aa", "इ": "i", "ई": "ee", "उ": "u", "ऊ": "oo", "ए": "e", "ऐ": "ai", "ओ": "o", "औ": "au", "ऋ": "ri"}
-_M = {"ा": "aa", "ि": "i", "ी": "ee", "ु": "u", "ू": "oo", "े": "e", "ै": "ai", "ो": "o", "ौ": "au", "ृ": "ri", "ं": "n", "ँ": "n", "ः": "h", "़": ""}
+_V = {"अ": "a", "आ": "aa", "इ": "i", "ई": "ee", "उ": "u", "ऊ": "oo", "ए": "e", "ऐ": "ai", "ओ": "o", "औ": "au", "ऋ": "ri", "ऑ": "o", "ऍ": "e"}
+_M = {"ा": "aa", "ि": "i", "ी": "ee", "ु": "u", "ू": "oo", "े": "e", "ै": "ai", "ो": "o", "ौ": "au", "ृ": "ri", "ॉ": "o", "ॅ": "e", "ं": "n", "ँ": "n", "ः": "h", "़": ""}
 _C = dict(zip("कखगघङचछजझञटठडढणतथदधनपफबभमयरलवशषसह",
               "k kh g gh n ch chh j jh n t th d dh n t th d dh n p ph b bh m y r l v sh sh s h".split()))
 _DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
@@ -71,7 +71,7 @@ YES = _words(["haan", "han", "ha", "ji", "yes", "theek", "sahi", "kar do", "jod 
 NO = _words(["nahi", "nahin", "nai", "na", "no", "cancel", "mat", "galat", "ruko", "radd"])
 _STOP = set(_words(["ko", "ne", "se", "ka", "ki", "ke", "pe", "par", "ji", "bhai", "rupaye", "rupay", "rupee", "rupees", "rs", "ru",
                     "aaj", "maine", "mujhe", "mera", "meri", "naam", "sabka", "sab", "aur", "abhi", "kal",
-                    "account", "khaate", "me", "mein", "main", "mai", "karo", "kar", "do", "dijiye", "please", "plz", "wala", "wale", "dukan", "dukaan", "shop", "to", "for", "from", "of", "in", "the", "a", "rs", "rupees"]))
+                    "account", "khaate", "me", "mein", "main", "mai", "karo", "kar", "do", "dijiye", "please", "plz", "wala", "wale", "dukan", "dukaan", "shop", "to", "for", "from", "of", "in", "the", "a", "rs", "rupees", "what", "is", "how", "much", "does", "do", "did", "has", "have", "my", "on", "by", "with", "it", "this", "please", "him", "her", "and", "remind", "reminder", "whatsapp", "call", "phone", "message", "send"]))
 _DESCRIBE = set(_words(["woh", "wo", "vo", "jo", "jiska", "jinka", "jiske", "jinke", "jisko", "wala", "wali", "wale", "aaye", "aayi",
                          "aaya", "the", "thi", "tha", "pichle", "hafte", "kal", "parso", "subah", "shaam", "uncle", "aunty", "customer", "grahak"]))
 PRONOUNS = set(_words(["uske", "usko", "uska", "uski", "unke", "unko", "unka", "iske", "isko", "iska", "wahi", "usi", "unhi", "same"]))
@@ -98,7 +98,9 @@ def normalize(text: str) -> str:
 _EN = {"pement": "payment", "pemant": "payment", "kredit": "credit", "kredita": "credit", "ritarn": "return", "ritern": "return",
        "akaunt": "account", "ekaunt": "account", "kesh": "cash", "kaish": "cash", "pending": "pending", "pendinga": "pending",
        "bil": "bill", "men": "mein", "die": "diye", "kie": "kiye", "lie": "liye", "bad": "baad", "yupiai": "upi", "online": "online",
-       "ed": "add", "aid": "add", "baikens": "balance", "bailens": "balance", "baileans": "balance", "dyu": "due", "pe": "pe"}
+       "ed": "add", "aid": "add", "baikens": "balance", "bailens": "balance", "baileans": "balance", "dyu": "due", "pe": "pe", "tu": "to", "ped": "paid", "pe d": "paid", "hau": "how", "mach": "much", "daj": "does", "dij": "does",
+       "rimaind": "remind", "rimaindar": "reminder", "vhatsaep": "whatsapp", "vhatsep": "whatsapp", "vatsap": "whatsapp", "vhatsap": "whatsapp",
+       "tuk": "took", "gev": "gave", "risivd": "received", "kastamar": "customer", "plij": "please", "tudae": "today", "tude": "today", "ves": "yes", "yas": "yes"}
 # everyday ways of saying udhaar / paid, mapped onto words the intent lists already know
 _PHRASE = [("baad mein (dega|degi|denge|dunga|dungi|de dega|de degi|de denge|dene ka)", "udhaar"),
            ("(likh lo|likh do|likh dena|note kar lo|note karo|chadha do|charha do|khate mein daal do|account mein daal do)", "likh"),
@@ -195,7 +197,7 @@ def parse_name(t: str):
 
 OPEN_WORDS = _words(["dukaan khol", "dukaan kholo", "dukaan khul", "shop open", "open shop", "open the shop", "din shuru", "dukan chalu"])
 CLOSE_WORDS = _words(["dukaan band", "shop band", "shop close", "close shop", "close the shop", "din khatam", "aaj ke liye band"])
-REMIND_WORDS = _words(["yaad dilao", "yaad dila do", "remind karo", "reminder bhejo", "tagada", "message bhejo", "whatsapp", "call karo", "call karke", "phone karo", "phone karke", "call lagao"])
+REMIND_WORDS = _words(["yaad dilao", "yaad dila do", "remind karo", "reminder bhejo", "tagada", "message bhejo", "whatsapp", "call karo", "call karke", "phone karo", "phone karke", "call lagao", "remind", "send reminder", "send a reminder"])
 CALL_WORDS = _words(["call", "phone", "fone", "kol"])
 ALL_WORDS = _words(["sabko", "sab ko", "sabhi ko", "sab grahakon", "everyone", "all customers"])
 WEEKDAYS = {_short(k): v for k, v in {"somvar": 0, "monday": 0, "mangalvar": 1, "mangal": 1, "tuesday": 1, "budhvar": 2, "budh": 2,
@@ -373,3 +375,16 @@ def split_pay(t: str, total: float | None = None):
     if c is None or u is None or c < 0 or u <= 0 or abs(c + u - total) > 0.01:
         return None
     return (round(c, 2), round(u, 2), round(total, 2))
+
+
+_EN_MARK = set(_words(["paid", "pay", "took", "gave", "give", "to", "the", "is", "has", "how", "much", "what", "received", "does", "owe", "in",
+                       "remind", "customer", "owes", "returned", "please", "for", "from", "of", "and", "today", "yes", "no", "cancel", "rupees"]))
+_HI_MARK = set(_words(["ko", "ne", "ka", "ki", "ke", "hai", "hain", "diye", "diya", "udhar", "jama", "kitna", "kitne", "mein", "de", "do", "liya", "le",
+                       "gaya", "gaye", "karo", "kar", "baki", "haan", "nahi", "aur", "wapas", "likh", "sau", "hazar", "rupaye", "dega", "bhai", "ji", "me", "uske", "uska", "usko", "uski", "kya", "karna", "kardo", "abhi", "kal", "aaj"]))
+
+
+def spoken_lang(text: str) -> str | None:
+    """'en' or 'hinglish' from the words used; None when undecided ('500', 'ok') so the conversation keeps its language."""
+    ws = normalize(text).split()
+    en, hi = sum(w in _EN_MARK for w in ws), sum(w in _HI_MARK for w in ws)
+    return None if en == hi else "en" if en > hi else "hinglish"

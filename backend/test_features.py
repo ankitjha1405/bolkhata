@@ -98,7 +98,8 @@ def test_english_replies():
     r = c.post("/api/transactions/preview", json={"text": "Suresh paid 200"}, headers=en).json()
     assert r["status"] == "confirm" and r["say"].startswith("Record 200 rupees received from Suresh"), r
     assert c.post("/api/transactions/preview", json={"text": "namaste"}, headers=en).json()["say"].startswith("Sorry")
-    assert "Total due" in c.post("/api/transactions/preview", json={"text": "kul udhaar kitna hai"}, headers=en).json()["say"]
+    assert "Total due" in c.post("/api/transactions/preview", json={"text": "what is the total due"}, headers=en).json()["say"]
+    assert c.post("/api/transactions/preview", json={"text": "kul udhaar kitna hai"}, headers=en).json()["say"].startswith("Kul baaki")  # Hindi spoken -> Hindi reply
     assert pv("kul udhaar kitna hai")["say"].startswith("Kul baaki")  # default stays Hinglish
 
 
@@ -202,3 +203,12 @@ def test_voice_log_saved_with_entry():
     r = cl.post("/api/transactions", json={"new_customer_name": "Ramu", "type": "CREDIT", "amount": 1000, "spoken": "ramu ko 1000 udhaar · haan"}).json()
     t = cl.get(f"/api/customers/{r['customer']['id']}").json()["transactions"][0]
     assert t["spoken"] == "ramu ko 1000 udhaar · haan" and t["amount"] == 1000 and t["created_at"]
+
+
+def test_reply_language_follows_speaker():
+    cl = TestClient(main.app)
+    cl.headers["Authorization"] = "Bearer " + su(cl, {"shop_name": "E", "phone": "9000000777", "pin": "1234"}).json()["token"]
+    en = cl.post("/api/transactions/preview", json={"text": "add 1000 to ramu account"}).json()
+    hi = cl.post("/api/transactions/preview", json={"text": "ramu ko 1000 udhaar diye"}).json()
+    assert en["lang"] == "en" and "new customer" in en["say"].lower()
+    assert hi["lang"] == "hinglish" and "naya" in hi["say"].lower()
