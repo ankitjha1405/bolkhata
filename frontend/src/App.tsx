@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { api, auth, talk, rs, when, type Shop, type Customer, type Dashboard, type Preview, type Reminder, type Tx, type Item } from './api'
-import { LANGS, canListen, stopSpeaking, lastAlternatives, lastUnclear, listen, speak, wake, type Lang, type Listener } from './voice'
+import { LANGS, canListen, stopSpeaking, lastAlternatives, lastUnclear, listen, speak, wake, earClose, earFlush, type Lang, type Listener } from './voice'
 import * as VP from './voiceprint'
 
 type Page = 'talk' | 'overview' | 'customers' | 'items' | 'transactions' | 'settings'
@@ -570,7 +570,7 @@ function Assistant({ lang, onSaved, openCustomer, setShopOpen, startTick = 0 }: 
 
   const start = async (first?: string) => {
     const id = ++session.current
-    setPreview(null); setSaved(null); spoken = first ? [first] : []
+    setPreview(null); setSaved(null); spoken = first ? [first] : []; if (!first) earFlush()
     if (first) return handle(first, id)
     await say(greeted ? tr('Boliye, kya likhna hai?', 'Go ahead, what should I write?') : tr('Namaste! Aaj kya entry karni hai?', 'Hello! What entry do you want to make today?'))
     greeted = true
@@ -584,22 +584,33 @@ function Assistant({ lang, onSaved, openCustomer, setShopOpen, startTick = 0 }: 
     if (session.current === id) await handle(t, id)
   }
 
-  const stop = () => { session.current++; answer.current = null; barged.current = ''; listener.current?.stop(); stopSpeaking(); setPreview(null); setPhase('idle'); setBot(tr('Ruk gayi. Mic dabaiye aur dobara boliye.', 'Stopped. Tap the mic and speak again.')) }
+  const stop = () => { session.current++; answer.current = null; barged.current = ''; earClose(); stopSpeaking(); opened.current = false; setPreview(null); setPhase('idle'); setBot(tr('Ruk gayi. Mic dabaiye aur dobara boliye.', 'Stopped. Tap the mic and speak again.')) }
   // a reply that arrives while BolKhata is still talking (typed or tapped) is kept for the question it is answering, not treated as a new entry
   const reply = (s: string) => (answer.current ? answer.current(s) : phase !== 'idle' ? void (barged.current = s) : start(s))
   const busy = phase !== 'idle'
 
   useEffect(() => { if (startTick && phase === 'idle') void start() }, [startTick]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Always-on mic: once a conversation has started on this screen, the mic stays open; anything said while idle starts a new entry
+  const opened = useRef(false)
+  useEffect(() => { if (phase !== 'idle') opened.current = micOk }, [phase, micOk])
+  useEffect(() => () => earClose(), []) // leaving the voice screen closes the mic
+  useEffect(() => {
+    if (phase !== 'idle' || !micOk || !opened.current) return
+    let live = true, l: Listener | null = null
+    listen(lang, () => {}, (x) => (l = x)).then((t) => { if (live && t) void start(t) }).catch(() => {})
+    return () => { live = false; l?.cancel?.() }
+  }, [phase, micOk, lang]) // eslint-disable-line react-hooks/exhaustive-deps
+
   // Hands-free: while idle, say "Bol Khata" (optionally followed by the entry) to start
   useEffect(() => {
-    if (!handsFree || !micOk || phase !== 'idle') return
+    if (!handsFree || !micOk || phase !== 'idle' || opened.current) return // the always-on mic already covers it
     const w = wake(lang, (rest) => start(VP.loadProfile() ? undefined : rest || undefined)) // voice lock: re-ask so the entry gets measured
     return () => w.stop()
   }, [handsFree, micOk, phase, lang]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const confirming = preview && ['confirm', 'new_customer'].includes(preview.status)
-  const label = { idle: tr('Dabao aur bolo', 'Tap and speak'), speaking: tr('BolKhata bol rahi hai…', 'BolKhata is speaking…'), listening: tr('Sun rahi hoon…', 'Listening…'),
+  const label = { idle: opened.current ? tr('Mic khula hai — bas boliye', 'Mic is on — just speak') : tr('Dabao aur bolo', 'Tap and speak'), speaking: tr('BolKhata bol rahi hai…', 'BolKhata is speaking…'), listening: tr('Sun rahi hoon…', 'Listening…'),
     waiting: micOk ? tr('Mic dabaiye ya neeche chuniye', 'Tap the mic or choose below') : tr('Neeche chuniye ya likhiye', 'Choose or type below'), thinking: tr('Samajh rahi hoon…', 'Thinking…') }[phase]
   const g = preview?.intent ? tagOf(preview.intent === 'CREDIT', tr) : null
   return (
