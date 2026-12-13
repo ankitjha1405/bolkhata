@@ -91,7 +91,10 @@ export async function speak(text: string, lang: Lang, barge?: (partial: string) 
       r.interimResults = true
       r.onresult = (e: any) => { // eslint-disable-line @typescript-eslint/no-explicit-any
         const t = Array.from(e.results as ArrayLike<{ 0: { transcript: string } }>).map((x) => x[0].transcript).join(' ').trim()
-        if (!interrupted && isEcho(t, text)) return
+        if (!interrupted) {
+          const settled = e.results[e.results.length - 1].isFinal ? t : t.split(/\s+/).slice(0, -1).join(' ') // last interim word may be half-heard ("उधार लि")
+          if (settled.split(/\s+/).filter(Boolean).length < 2 || isEcho(settled, text)) return // need 2 clear words of real speech to cut our voice
+        }
         if (!interrupted) { interrupted = true; hush() } // user is talking: stop speaking now
         user = t
         barge(t)
