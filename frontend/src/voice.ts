@@ -193,6 +193,13 @@ function earRun() {
   r.onend = () => { if (ear.r === r) { if (ear.text) earDeliver(); setTimeout(earRun, Date.now() - began < 1000 ? 2000 : 150) } } // Chrome ends continuous sessions now and then: reopen (slowly if it keeps failing, e.g. offline)
   startOne(r, (err) => ear.fail?.(err))
 }
+// Chrome lets only one tab recognise speech at a time: a tab in the background gives the mic up, and takes it back when shown again
+let earPaused = false
+if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => {
+  if (document.hidden && ear.on) { earPaused = true; ear.on = false; clearTimeout(ear.timer); const r = ear.r; ear.r = null; try { r?.abort() } catch { /* ended */ } }
+  else if (!document.hidden && earPaused) { earPaused = false; ear.on = true; earRun() }
+})
+
 /** Open the always-on mic (no-op if already open). */
 export function earOpen(lang: Lang) {
   if (ear.on && ear.lang === lang) return
@@ -200,7 +207,7 @@ export function earOpen(lang: Lang) {
 }
 /** Close it (leaving the voice screen / stop). */
 export function earClose() {
-  ear.on = false; clearTimeout(ear.timer); ear.text = ''; ear.queue = []
+  ear.on = false; earPaused = false; clearTimeout(ear.timer); ear.text = ''; ear.queue = []
   const r = ear.r; ear.r = null; try { r?.abort() } catch { /* ended */ }
   if (ear.waiter) { const w = ear.waiter; ear.waiter = null; w('') }
 }
