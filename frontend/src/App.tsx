@@ -477,13 +477,6 @@ function Assistant({ lang, onSaved, openCustomer, setShopOpen, startTick = 0 }: 
       case 'new_customer': {
         const ok = await yesNo(id)
         if (ok === null) return
-        if (!ok && p.status === 'new_customer') { // maybe the mic misheard an existing name: learn it ('remix' -> Ramesh)
-          await say(tr('Kis grahak ki entry thi? Naam boliye, ya cancel boliye.', 'Which customer was it for? Say the name, or say cancel.'))
-          const a = await ask()
-          if (session.current !== id) return
-          const found = (await api.yesno(a)).answer === 'no' ? undefined : (await api.customers(a))[0]
-          if (found) { await api.alias(p.name!, found.id); return handle(text, id, found.id) }
-        }
         if (!ok) { setPreview(null); await say(tr('Theek hai, entry radd kar di.', 'Okay, entry cancelled.')); break }
         try {
           const r = await api.save({ customer_id: p.customer?.id, new_customer_name: p.customer ? undefined : p.name!, type: p.intent, amount: p.amount!, description: p.items || text, request_id: requestId, cash_part: p.cash_part ?? undefined, spoken: spoken.join(' · ') || undefined })
