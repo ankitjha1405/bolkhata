@@ -788,7 +788,7 @@ def _preview(body: PreviewIn, sid: int):
             return d | {"status": "answer", "say": _today(c, sid, cs)}
         if d["intent"] == "REMIND" and P._has(d["normalized"], P.ALL_WORDS):
             due = [x for x in cs if x["balance"] > 0]
-            ch = "call" if P._has(d["normalized"], P.CALL_WORDS) else "whatsapp"
+            ch = "call"  # reminders are calls only (WhatsApp reminders removed)
             return d | {"status": "remind_all", "channel": ch, "say": T(f"{len(due)} grahakon par {_fmt(_outstanding(cs))} rupaye baaki hain. Sabko {'call karke' if ch == 'call' else 'WhatsApp par'} yaad dila doon?",
                                                                      f"{len(due)} customers owe {_fmt(_outstanding(cs))} rupees. Remind them all {'by call' if ch == 'call' else 'on WhatsApp'}?")}
         if d["intent"] in ("REMIND", "QUERY_ITEMS"):
@@ -798,7 +798,7 @@ def _preview(body: PreviewIn, sid: int):
             if d["intent"] == "REMIND":
                 if m["balance"] <= 0:
                     return d | {"status": "answer", "customer": m, "say": T(f"{m['name']} ka koi udhaar baaki nahi hai.", f"{m['name']} has nothing due.")}
-                ch = "call" if P._has(d["normalized"], P.CALL_WORDS) else "whatsapp"
+                ch = "call"  # reminders are calls only (WhatsApp reminders removed)
                 how = T("call karke", "by phone call") if ch == "call" else T("WhatsApp par", "on WhatsApp")
                 return d | {"status": "remind", "customer": m, "channel": ch, "link": _wa(m, _remind_text(m)),
                             "say": T(f"{m['name']} ka {_fmt(m['balance'])} baaki hai. {how} yaad dila doon?", f"{m['name']} owes {_fmt(m['balance'])}. Remind them {how}?")}
@@ -984,9 +984,9 @@ def save(body: TxIn, sid: int = Depends(auth)):
         cust = customers(c, sid, cid)[0]
         say = T(f"Ho gaya! {cust['name']} ka total udhaar ab {_fmt(cust['balance'])} rupaye hai.", f"Done! {cust['name']} now owes {_fmt(cust['balance'])} rupees in total.")
         if before < AUTO_MIN <= cust["balance"] and _e164(cust.get("phone")) and c.execute("SELECT auto_remind FROM shops WHERE id=?", (sid,)).fetchone()[0]:
-            done = {"whatsapp": 0, "call": 0}
+            done = {"call": 0}
             _auto_one(c, sid, cust, done)  # just crossed the line: remind right away
-            if done["call"] or done["whatsapp"]:
+            if done["call"]:
                 say += T(f" {_fmt(AUTO_MIN)} paar ho gaya, isliye unhe yaad dila diya.", f" That crossed {_fmt(AUTO_MIN)}, so they've been reminded.")
         return {"customer": cust, "receipt_link": _wa(cust, _receipt_text(cust, body.type, body.amount, body.description)), "say": say}
 
@@ -1148,7 +1148,7 @@ def _send_reminder(c, sid, cust, channel, since="gap"):
 
 
 class RemindIn(BaseModel):
-    channel: str = Field("whatsapp", pattern="^(whatsapp|call)$")
+    channel: str = Field("call", pattern="^call$")  # WhatsApp reminders removed; calls only
 
 
 @app.post("/api/customers/{cid}/remind")
@@ -1192,7 +1192,7 @@ def _auto_one(c, sid, cust, done, force=False):
 
 
 def _auto_run(c, sid, force=False):
-    done = {"whatsapp": 0, "call": 0}
+    done = {"call": 0}
     for cust in customers(c, sid):
         if cust["balance"] >= AUTO_MIN and _e164(cust.get("phone")):
             _auto_one(c, sid, cust, done, force)
@@ -1215,8 +1215,7 @@ def run_auto_now(sid: int = Depends(auth)):
     """'Abhi chalao' (demo): remind every big due now, ignoring the once-a-day limit."""
     with db() as c:
         d = _auto_run(c, sid, force=True)
-    return d | {"say": T(f"{_fmt(AUTO_MIN)} se zyada baaki wale grahakon ko: {d['call']} call, {d['whatsapp']} WhatsApp bheje.",
-                         f"Customers owing over {_fmt(AUTO_MIN)}: {d['call']} calls, {d['whatsapp']} WhatsApps sent.")}
+    return d | {"say": T(f"{_fmt(AUTO_MIN)} se zyada baaki wale grahakon ko {d['call']} call lagayi.", f"Called {d['call']} customers owing over {_fmt(AUTO_MIN)}.")}
 
 
 @app.get("/api/cron/reminders")

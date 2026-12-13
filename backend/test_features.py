@@ -116,9 +116,9 @@ def test_split():
 def test_udhaar_reminders(monkeypatch):
     say = lambda t: c.post("/api/transactions/preview", json={"text": t}).json()
     ram = next(x for x in c.get("/api/customers").json() if x["name"] == "Ramesh Kumar")
-    # Twilio off: falls back to the tap-to-send WhatsApp link
-    r = c.post(f"/api/customers/{ram['id']}/remind", json={"channel": "whatsapp"}).json()
-    assert not r["sent"] and r["link"].startswith("https://wa.me/91")
+    # Twilio off: nothing is sent; WhatsApp reminders are gone (calls only)
+    assert not c.post(f"/api/customers/{ram['id']}/remind", json={"channel": "call"}).json()["sent"]
+    assert c.post(f"/api/customers/{ram['id']}/remind", json={"channel": "whatsapp"}).status_code == 422
     sent = []
     monkeypatch.setattr(main, "_twilio", lambda kind, data: sent.append((kind, data)) or {"sid": "SM1"})
     p = say("Ramesh ko call karke yaad dilao")
@@ -126,12 +126,11 @@ def test_udhaar_reminders(monkeypatch):
     r = c.post(f"/api/customers/{ram['id']}/remind", json={"channel": "call"}).json()
     assert r["sent"] and sent[-1][0] == "Calls" and sent[-1][1]["To"] == "+919876500001" and "उधार बाकी" in sent[-1][1]["Twiml"]
     assert c.post(f"/api/customers/{ram['id']}/remind", json={"channel": "call"}).json()["sent"]  # asked by hand: calls again, no limit
-    r = c.post(f"/api/customers/{ram['id']}/remind", json={"channel": "whatsapp"}).json()
-    assert r["sent"] and sent[-1][1]["To"] == "whatsapp:+919876500001" and "Test" in sent[-1][1]["Body"]  # shop name in message
-    assert [x["channel"] for x in c.get(f"/api/customers/{ram['id']}").json()["reminders"]] == ["whatsapp", "call", "call"]
+    assert [x["channel"] for x in c.get(f"/api/customers/{ram['id']}").json()["reminders"]] == ["call", "call"]
+    assert say("Ramesh ko WhatsApp par yaad dilao")["channel"] == "call"  # asked for WhatsApp: still a call
     assert say("sabko yaad dilao")["status"] == "remind_all"
-    r = c.post("/api/remind/all", json={"channel": "whatsapp"}).json()
-    assert r["sent"] >= 1 and all(k == "Messages" for k, _ in sent[2:])  # only customers with a phone and money due
+    r = c.post("/api/remind/all", json={"channel": "call"}).json()
+    assert r["sent"] >= 1 and all(k == "Calls" for k, _ in sent)  # never a WhatsApp message
 
 
 def test_auto_reminders(monkeypatch):
@@ -140,8 +139,8 @@ def test_auto_reminders(monkeypatch):
     with main.db() as db_:
         db_.execute("DELETE FROM reminders")
     big = [x for x in c.get("/api/customers").json() if x["balance"] >= 1000 and x["phone"]]
-    # Abhi chalao (demo): every big due, both channels, even twice in a day
-    assert c.post("/api/remind/auto").json()["call"] == len(big) > 0 and len(sent) == 2 * len(big)
+    # Abhi chalao (demo): every big due gets a call, even twice in a day
+    assert c.post("/api/remind/auto").json()["call"] == len(big) > 0 and len(sent) == len(big)
     assert c.post("/api/remind/auto").json()["call"] == len(big)
     # crossing ₹1,000 on save triggers right away, only when the shop turned auto on, and only once a day
     new = c.post("/api/customers", json={"name": "Kamal Nayan", "phone": "9000011111", "opening_balance": 900}).json()
@@ -150,7 +149,7 @@ def test_auto_reminders(monkeypatch):
     c.post("/api/transactions", json={"customer_id": new["id"], "type": "PAYMENT", "amount": 300})
     assert c.post("/api/shop/auto-remind", json={"auto_remind": True}).json()["auto_remind"] is True
     r = c.post("/api/transactions", json={"customer_id": new["id"], "type": "CREDIT", "amount": 300}).json()
-    assert ("Calls", "+919000011111") in sent and ("Messages", "whatsapp:+919000011111") in sent and "yaad dila diya" in r["say"]
+    assert ("Calls", "+919000011111") in sent and not any(k == "Messages" for k, _ in sent) and "yaad dila diya" in r["say"]
     # daily 8 PM run: skips anyone already reminded today
     n = len(sent)
     monkeypatch.setenv("CRON_SECRET", "s3")

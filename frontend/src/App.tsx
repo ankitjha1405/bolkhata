@@ -141,7 +141,7 @@ function Login({ done }: { done: (token: string, shop: Shop) => void }) {
           <div className="flex items-center gap-3 text-xs uppercase tracking-wide text-muted"><span className="h-px flex-1 bg-line" />{tr('ya', 'or')}<span className="h-px flex-1 bg-line" /></div>
           <button type="button" disabled={busy} onClick={async () => { setBusy(true); setErr(''); try { const r = await api.demo(); done(r.token, r.shop) } catch (e) { setErr((e as Error).message) } finally { setBusy(false) } }}
             className="btn-line h-12">Use demo user</button>
-          <p className="text-center text-xs text-muted">{tr('Sample dukaan, bina signup. Asli call/WhatsApp nahi jaata.', 'A sample shop, no signup. No real calls or WhatsApp are sent.')}</p>
+          <p className="text-center text-xs text-muted">{tr('Sample dukaan, bina signup. Asli call nahi jaata.', 'A sample shop, no signup. No real calls are made.')}</p>
         </>}
       </form>
     </div>
@@ -569,8 +569,7 @@ function Assistant({ lang, onSaved, openCustomer, setShopOpen, startTick = 0 }: 
         if (ok === null) return
         if (!ok) { await say(tr('Theek hai, nahi bheja.', "Okay, not sent.")); break }
         try {
-          const r = await api.remindSend(p.customer!.id, p.channel || 'whatsapp')
-          if (r.link) setLink({ href: r.link, label: tr(`${p.customer!.name} ko WhatsApp reminder bhejo`, `Send WhatsApp reminder to ${p.customer!.name}`) })
+          const r = await api.remindSend(p.customer!.id, 'call')
           await say(r.say)
         } catch (e) { await say((e as Error).message) }
         break
@@ -579,7 +578,7 @@ function Assistant({ lang, onSaved, openCustomer, setShopOpen, startTick = 0 }: 
         const ok = await yesNo(id)
         if (ok === null) return
         if (!ok) { await say(tr('Theek hai, nahi bheja.', "Okay, not sent.")); break }
-        try { await say((await api.remindAll(p.channel || 'whatsapp')).say) } catch (e) { await say((e as Error).message) }
+        try { await say((await api.remindAll('call')).say) } catch (e) { await say((e as Error).message) }
         break
       }
       case 'ambiguous': {
@@ -799,6 +798,12 @@ function Customers({ tick, open, onCreated, total, onStart }: { tick: number; op
   const [adding, setAdding] = useState(false)
   const [f, setF] = useState<'all' | 'due' | 'clear'>('all')
   const [fetched, setFetched] = useState(false)
+  const [calling, setCalling] = useState<number | null>(null)
+  const [callMsg, setCallMsg] = useState('')
+  const call = async (c: Customer) => { // 📞 reminder call straight from the list
+    setCalling(c.id); setCallMsg('')
+    try { setCallMsg((await api.remindSend(c.id, 'call')).say) } catch (e) { setCallMsg((e as Error).message) } finally { setCalling(null) }
+  }
   useEffect(() => { const t = setTimeout(() => api.customers(q).then((l) => { setList(l); setFetched(true) }), 200); return () => clearTimeout(t) }, [q, tick])
   const rows = list.filter((c) => f === 'all' || (f === 'due' ? c.balance > 0 : c.balance <= 0))
   if (fetched && !list.length && !q && !adding) return (
@@ -819,8 +824,9 @@ function Customers({ tick, open, onCreated, total, onStart }: { tick: number; op
         </div>
       </div>
       {adding && <AddCustomer done={() => { setAdding(false); onCreated() }} />}
+      {callMsg && <p role="status" className="rounded-xl bg-mist p-3 text-navy">{callMsg}</p>}
       <div>
-        <div className="eyebrow hidden grid-cols-[minmax(0,2fr)_minmax(0,1.2fr)_minmax(0,1fr)_180px] gap-4 border-b-2 border-ink pb-2.5 tracking-[0.12em] md:grid">
+        <div className="eyebrow hidden grid-cols-[minmax(0,2fr)_minmax(0,1.2fr)_minmax(0,1fr)_180px] gap-4 border-b-2 border-ink pb-2.5 pr-[84px] tracking-[0.12em] md:grid">
           <div>{tr('Grahak', 'Customer')}</div><div>{tr('Phone', 'Phone')}</div><div>{tr('Last entry', 'Last entry')}</div><div className="text-right">{tr('Hisaab', 'Balance')}</div>
         </div>
         <ul className="border-t-2 border-ink md:border-t-0">
@@ -828,8 +834,8 @@ function Customers({ tick, open, onCreated, total, onStart }: { tick: number; op
             const due = c.balance > 0
             const tg = due ? { tag: tr('BAAKI', 'DUE'), cls: 'bg-due-soft text-due', text: 'text-due' } : c.balance < 0 ? { tag: tr('ADVANCE', 'ADVANCE'), cls: 'bg-got-soft text-got', text: 'text-got' } : { tag: tr('CLEAR', 'CLEAR'), cls: 'bg-mist text-navy', text: 'text-navy' }
             return (
-              <li key={c.id}>
-                <button onClick={() => open(c.id)} className="grid min-h-16 w-full grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-3 border-b border-line text-left hover:bg-white/60 md:grid-cols-[minmax(0,2fr)_minmax(0,1.2fr)_minmax(0,1fr)_180px] md:gap-4">
+              <li key={c.id} className="flex items-center gap-2 border-b border-line">
+                <button onClick={() => open(c.id)} className="grid min-h-16 min-w-0 flex-1 grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-3 text-left hover:bg-white/60 md:grid-cols-[minmax(0,2fr)_minmax(0,1.2fr)_minmax(0,1fr)_180px] md:gap-4">
                   <div className="flex items-center gap-3">
                     <span className="grid size-10 flex-none place-items-center rounded-full bg-mist font-display text-sm font-extrabold text-navy">{initials(c.name)}</span>
                     <span className="hidden truncate text-[17px] font-semibold md:block">{c.name}</span>
@@ -842,6 +848,9 @@ function Customers({ tick, open, onCreated, total, onStart }: { tick: number; op
                     <span className={`order-1 font-mono font-semibold md:order-2 md:text-[17px] ${tg.text}`}>{rs(c.balance)}</span>
                   </div>
                 </button>
+                {due && <button onClick={() => call(c)} disabled={calling !== null} aria-label={tr(`${c.name} ko call karke yaad dilao`, `Reminder call to ${c.name}`)}
+                  className="flex h-10 flex-none items-center gap-1 rounded-xl bg-got w-[76px] justify-center font-display text-sm font-bold text-white disabled:opacity-50">📞 {calling === c.id ? '…' : tr('Call', 'Call')}</button>}
+                {!due && <span className="w-[76px] flex-none" aria-hidden />}
               </li>
             )
           })}
@@ -909,13 +918,12 @@ function CustomerDetail({ id, tick, back, onStart, onSaved }: { id: number; tick
   const [c, setC] = useState<(Customer & { transactions: Tx[]; reminders: Reminder[] }) | null>(null)
   const [msg, setMsg] = useState('')
   const [sending, setSending] = useState(false)
-  const send = async (ch: 'whatsapp' | 'call') => {
+  const send = async (ch: 'call') => {
     setSending(true); setMsg('')
     try { const r = await api.remindSend(id, ch); setMsg(r.say); api.customer(id).then(setC) } catch (e) { setMsg((e as Error).message) }
     setSending(false)
   }
-  const [remindLink, setRemindLink] = useState('')
-  useEffect(() => { api.customer(id).then(setC); api.remind(id).then((r) => setRemindLink(r.link)).catch(() => {}) }, [id, tick])
+  useEffect(() => { api.customer(id).then(setC) }, [id, tick])
   if (!c) return <p className="text-muted">{tr('Loading…', 'Loading…')}</p>
   const credit = c.transactions.filter((t) => t.type === 'CREDIT').reduce((s, t) => s + t.amount, 0)
   const paid = c.transactions.filter((t) => t.type === 'PAYMENT').reduce((s, t) => s + t.amount, 0)
@@ -930,9 +938,7 @@ function CustomerDetail({ id, tick, back, onStart, onSaved }: { id: number; tick
           <button onClick={() => setEditing(!editing)} className="btn-line h-10 px-3 text-sm">✏️ {tr('Badlo', 'Edit')}</button>
         </div>
         {c.balance > 0 && <div className="flex flex-wrap gap-2">
-          <button disabled={sending} onClick={() => send('whatsapp')} className="flex h-11 items-center rounded-xl bg-got px-5 font-display font-bold text-white">💬 {tr('WhatsApp reminder', 'WhatsApp reminder')}</button>
-          <button disabled={sending} onClick={() => send('call')} className="btn-line flex h-11 items-center px-5 font-display font-bold">📞 {tr('Call karke yaad dilao', 'Reminder call')}</button>
-          {remindLink && <a href={remindLink} target="_blank" rel="noreferrer" className="self-center text-sm text-muted underline">{tr('khud bhejo', 'send yourself')}</a>}
+          <button disabled={sending} onClick={() => send('call')} className="flex h-11 items-center rounded-xl bg-got px-5 font-display font-bold text-white">📞 {tr('Call karke yaad dilao', 'Reminder call')}</button>
         </div>}
       </div>
       {msg && <p role="status" className="rounded-xl bg-mist p-3 text-navy">{msg}</p>}
@@ -1083,7 +1089,7 @@ function AutoRemind({ me }: { me: Shop | null }) {
     <section className="card flex flex-col gap-3 p-4 md:p-6">
       <div className="flex items-start justify-between gap-3">
         <div><h2 className="font-display text-[19px] font-semibold text-navy">{tr('Apne aap yaad dilao', 'Auto reminders')}</h2>
-          <p className="text-[15px] text-muted">{tr('Baaki ₹1,000 paar hote hi, aur phir roz raat 8 baje, BolKhata grahak ko 1 call aur 1 WhatsApp karegi (din mein ek baar).', 'When a due crosses ₹1,000, and then every day at 8 PM, BolKhata calls and WhatsApps the customer (once a day).')}</p></div>
+          <p className="text-[15px] text-muted">{tr('Baaki ₹1,000 paar hote hi, aur phir roz raat 8 baje, BolKhata grahak ko call karke yaad dilayegi (din mein ek baar).', 'When a due crosses ₹1,000, and then every day at 8 PM, BolKhata calls the customer to remind them (once a day).')}</p></div>
         <button role="switch" aria-checked={on} onClick={toggle} className={`relative h-8 w-14 flex-none rounded-full transition-colors ${on ? 'bg-got' : 'bg-line'}`}>
           <span className={`absolute top-1 size-6 rounded-full bg-white shadow transition-all ${on ? 'left-7' : 'left-1'}`} /></button>
       </div>
