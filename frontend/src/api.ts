@@ -2,18 +2,14 @@ export type Customer = { id: number; name: string; title: string | null; relatio
 export type Tx = { id: number; customer_id: number; customer_name: string; type: 'CREDIT' | 'PAYMENT'; amount: number; description: string | null; created_at: string }
 export type Dashboard = { today_cash_sales?: number; today_credit: number; today_payments: number; total_outstanding: number; customer_count: number; recent: Tx[] }
 export type Preview = {
-  status: 'confirm' | 'new_customer' | 'ambiguous' | 'missing_amount' | 'missing_customer' | 'invalid_amount' | 'unclear' | 'unknown_customer' | 'answer' | 'multi' | 'remind' | 'missing_intent' | 'shop' | 'noted' | 'bill' | 'bill_saved' | 'bill_cancelled'
+  status: 'confirm' | 'new_customer' | 'ambiguous' | 'missing_amount' | 'missing_customer' | 'invalid_amount' | 'unclear' | 'unknown_customer' | 'answer' | 'multi' | 'remind' | 'missing_intent' | 'shop' | 'noted'
   intent: string; name: string | null; amount: number | null; say: string; heard: string; items?: string | null
   customer?: Customer; matches?: Customer[]; new_balance?: number; duplicate?: boolean; risk?: string | null; link?: string; action?: 'open' | 'close'
-  lines?: BillLine[]; total?: number; mode?: 'cash' | 'credit' | 'split' | null; cash_part?: number | null
+  cash_part?: number | null
   entries?: { customer: Customer; intent: 'CREDIT' | 'PAYMENT'; amount: number; items: string | null; new_balance: number }[]
 }
 
-export type Item = { id: number; name: string; aliases: string | null; unit: 'kg' | 'litre' | 'pc' | 'packet' | 'dozen'; price: number; stock: number }
-export type BillLine = { item_id: number; name: string; unit: string; qty: number; price: number; amount: number; stock: number }
-export type Bill = { status: 'bill' | 'bill_saved' | 'bill_cancelled'; lines: BillLine[]; total: number; customer: Customer | null; mode: 'cash' | 'credit' | 'split' | null; cash_part?: number | null; say: string; receipt_link?: string }
-export type Shop = { id: number; name: string; owner: string | null; phone: string; shop_type: string | null }
-export type Suggest = { name: string; unit: Item['unit']; price: number; aliases: string }
+export type Shop = { id: number; name: string; owner: string | null; phone: string }
 const TOKEN = 'bk_token'
 export const auth = {
   token: () => { try { return localStorage.getItem(TOKEN) } catch { return null } },
@@ -33,7 +29,7 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
 
 export const api = {
   otp: (email: string) => call<{ sent: boolean; dev_code?: string }>('/auth/otp', { email }),
-  signup: (b: { shop_name: string; owner?: string; phone: string; pin: string; email: string; otp: string; demo?: boolean; shop_type?: string }) => call<{ token: string; shop: Shop }>('/auth/signup', b),
+  signup: (b: { shop_name: string; owner?: string; phone: string; pin: string; email: string; otp: string; demo?: boolean }) => call<{ token: string; shop: Shop }>('/auth/signup', b),
   login: (phone: string, pin: string) => call<{ token: string; shop: Shop }>('/auth/login', { phone, pin }),
   me: () => call<Shop>('/auth/me'),
   dashboard: () => call<Dashboard>('/dashboard'),
@@ -49,13 +45,6 @@ export const api = {
     call<{ customer: Customer; say: string; receipt_link: string }>('/transactions', b),
   alias: (heard: string, customer_id: number) => call('/aliases', { heard, customer_id }),
   remind: (id: number) => call<{ link: string }>(`/customers/${id}/remind`),
-  items: () => call<Item[]>('/inventory'),
-  catalog: () => call<{ shop_type: string | null; types: { id: string; label: string }[]; items: Suggest[] }>('/catalog'),
-  setShopType: (shop_type: string) => call<Shop>('/shop/profile', { shop_type }),
-  addStock: (b: { text?: string; lines?: { name: string; qty: number }[] }) => call<{ items: Item[]; say: string }>('/stock/add', b),
-  saveItem: (b: Omit<Item, 'id'>, id?: number) => call<Item>(id ? `/inventory/${id}` : '/inventory', b),
-  deleteItem: (id: number) => call(`/inventory/${id}/delete`, {}),
-  bill: (b: { text: string; lines: { item_id: number; qty: number }[]; customer_id?: number; mode?: string | null; cash_part?: number | null; request_id: string }) => call<Bill>('/bill', b),
   yesno: (text: string) => call<{ answer: 'yes' | 'no' | null }>('/yesno', { text }),
 }
 

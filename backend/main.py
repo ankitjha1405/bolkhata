@@ -4,7 +4,6 @@ from datetime import datetime, timedelta, timezone
 from fastapi import Depends, FastAPI, Header, HTTPException, Response
 from pydantic import BaseModel, Field
 import parser as P
-import catalog as K
 import re
 
 # shortcut: on Vercel with no Postgres, SQLite in /tmp resets on cold start; set DATABASE_URL (Neon) for real persistence
@@ -80,8 +79,6 @@ def init():
           pin_hash TEXT NOT NULL, failed INTEGER NOT NULL DEFAULT 0, locked_until REAL NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS email_otps(email TEXT PRIMARY KEY, code_hash TEXT NOT NULL, expires REAL NOT NULL,
           tries INTEGER NOT NULL DEFAULT 0, sent_at REAL NOT NULL);
-        CREATE TABLE IF NOT EXISTS inventory(id INTEGER PRIMARY KEY, shop_id INTEGER NOT NULL REFERENCES shops(id), name TEXT NOT NULL,
-          aliases TEXT, unit TEXT NOT NULL DEFAULT 'pc', price REAL NOT NULL CHECK(price >= 0), stock REAL NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS sales(id INTEGER PRIMARY KEY, shop_id INTEGER NOT NULL REFERENCES shops(id), customer_id INTEGER REFERENCES customers(id),
           mode TEXT NOT NULL CHECK(mode IN ('cash','credit')), total REAL NOT NULL, items TEXT NOT NULL, created_at TEXT NOT NULL, request_id TEXT UNIQUE);
         CREATE TABLE IF NOT EXISTS app_secret(id INTEGER PRIMARY KEY, value TEXT NOT NULL);
@@ -97,7 +94,7 @@ def init():
         """)
         # columns added after launch; rows from before login stay hidden (shop_id NULL)
         added = [(t, "shop_id", "INTEGER REFERENCES shops(id)") for t in ("customers", "shop_days")]
-        added += [("customers", "title", "TEXT"), ("customers", "relation", "TEXT"), ("shops", "email", "TEXT"), ("shops", "shop_type", "TEXT")]
+        added += [("customers", "title", "TEXT"), ("customers", "relation", "TEXT"), ("shops", "email", "TEXT")]
         for t, col, typ in added:
             if PG_URL:
                 c.execute(f"ALTER TABLE {t} ADD COLUMN IF NOT EXISTS {col} {typ}")
@@ -190,7 +187,6 @@ class SignupIn(BaseModel):
     pin: str = Field(pattern=r"^\d{4,6}$")
     email: str = Field(max_length=120)
     otp: str = Field(max_length=6)
-    shop_type: str | None = Field(None, pattern="^(" + "|".join(K.TYPES) + ")$")
     demo: bool = False  # fill with sample customers to try the app
 
 
@@ -200,8 +196,7 @@ class LoginIn(BaseModel):
 
 
 def _shop_out(r):
-    return {"id": r["id"], "name": r["name"], "owner": r["owner"], "phone": r["phone"],
-            "shop_type": r["shop_type"]}
+    return {"id": r["id"], "name": r["name"], "owner": r["owner"], "phone": r["phone"]}
 
 
 # ---- email OTP: verify the email once, at signup ----
@@ -285,8 +280,8 @@ def signup(body: SignupIn):
     if tries:  # raised after the with-block so the try count is committed
         raise HTTPException(400, T("OTP galat hai.", "Wrong code."))
     with db() as c:
-        sid = c.execute("INSERT INTO shops(name,owner,phone,pin_hash,created_at,email,shop_type) VALUES(?,?,?,?,?,?,?) RETURNING id",
-                        (body.shop_name.strip(), (body.owner or "").strip() or None, phone, _hash_pin(body.pin), now(), email, body.shop_type)).fetchone()[0]
+        sid = c.execute("INSERT INTO shops(name,owner,phone,pin_hash,created_at,email) VALUES(?,?,?,?,?,?) RETURNING id",
+                        (body.shop_name.strip(), (body.owner or "").strip() or None, phone, _hash_pin(body.pin), now(), email)).fetchone()[0]
         if body.demo:
             seed(c, sid)
         shop = c.execute("SELECT * FROM shops WHERE id=?", (sid,)).fetchone()
@@ -472,8 +467,6 @@ def preview(body: PreviewIn, sid: int = Depends(auth)):
         d = P.detect(rest) | {"heard": text}
         if not body.customer_id:
             _split(d)
-        if not body.customer_id and (b := _bill_route(c, sid, text, d, cs)):
-            return d | b
         if desc:  # "jiska 500 baaki hai" / "kal jo aaye the": find who from the ledger
             found = _described(c, sid, desc, cs)
             if not found:
@@ -579,117 +572,7 @@ def _multi(c, sid, text, cs, whole):
             "say": f"{len(entries)} {T('entry', 'entries')}: " + ", ".join(lines) + T(". Sab save karoon?", ". Save all?")}
 
 
-# ---- stock list + spoken bills: "ek kilo aloo, do maggi" -> total -> udhaar or cash ----
-UNITS = ("kg", "litre", "pc", "packet", "dozen")
-
-
-class ItemIn(BaseModel):
-    name: str = Field(min_length=1, max_length=60)
-    aliases: str | None = Field(None, max_length=200)  # other names people say: "aalu, potato"
-    unit: str = Field("pc", pattern="^(" + "|".join(UNITS) + ")$")
-    price: float = Field(ge=0, le=100_000)
-    stock: float = Field(0, ge=-100_000, le=1_000_000)
-
-
-def _items(c, sid):
-    return [dict(r) for r in c.execute("SELECT * FROM inventory WHERE shop_id=? ORDER BY name", (sid,))]
-
-
-@app.get("/api/inventory")
-def list_items(sid: int = Depends(auth)):
-    with db() as c:
-        return _items(c, sid)
-
-
-@app.post("/api/inventory", status_code=201)
-def add_item(body: ItemIn, sid: int = Depends(auth)):
-    with db() as c:
-        if any(P.loose(i["name"]) == P.loose(body.name) for i in _items(c, sid)):
-            raise HTTPException(409, T(f"{body.name} pehle se list mein hai.", f"{body.name} is already in the list."))
-        iid = c.execute("INSERT INTO inventory(shop_id,name,aliases,unit,price,stock,created_at) VALUES(?,?,?,?,?,?,?) RETURNING id",
-                        (sid, body.name.strip().title(), (body.aliases or "").strip() or None, body.unit, body.price, body.stock, now())).fetchone()[0]
-        return dict(c.execute("SELECT * FROM inventory WHERE id=?", (iid,)).fetchone())
-
-
-@app.post("/api/inventory/{iid}")
-def edit_item(iid: int, body: ItemIn, sid: int = Depends(auth)):
-    with db() as c:
-        if not c.execute("UPDATE inventory SET name=?, aliases=?, unit=?, price=?, stock=? WHERE id=? AND shop_id=? RETURNING id",
-                         (body.name.strip().title(), (body.aliases or "").strip() or None, body.unit, body.price, body.stock, iid, sid)).fetchone():
-            raise HTTPException(404, T("Saaman nahi mila", "Item not found"))
-        return dict(c.execute("SELECT * FROM inventory WHERE id=?", (iid,)).fetchone())
-
-
-@app.post("/api/inventory/{iid}/delete")
-def delete_item(iid: int, sid: int = Depends(auth)):
-    with db() as c:
-        c.execute("DELETE FROM inventory WHERE id=? AND shop_id=?", (iid, sid))
-        return {"ok": True}
-
-
-class ProfileIn(BaseModel):
-    shop_type: str = Field(pattern="^(" + "|".join(K.TYPES) + ")$")
-
-
-@app.post("/api/shop/profile")
-def set_profile(body: ProfileIn, sid: int = Depends(auth)):
-    with db() as c:
-        c.execute("UPDATE shops SET shop_type=? WHERE id=?", (body.shop_type, sid))
-        return _shop_out(c.execute("SELECT * FROM shops WHERE id=?", (sid,)).fetchone())
-
-
-@app.get("/api/catalog")
-def get_catalog(sid: int = Depends(auth)):
-    """Suggested items for this shop type that are not in the stock list yet."""
-    with db() as c:
-        st = c.execute("SELECT shop_type FROM shops WHERE id=?", (sid,)).fetchone()[0]
-        have = {P.loose(i["name"]) for i in _items(c, sid)}
-        return {"shop_type": st, "types": [{"id": k, "label": T(*v)} for k, v in K.TYPES.items()],
-                "items": [x for x in K.catalog(st) if P.loose(x["name"]) not in have]}
-
-
-class StockLine(BaseModel):
-    name: str = Field(min_length=1, max_length=60)
-    qty: float = Field(gt=0, le=1_000_000)
-
-
-class StockIn(BaseModel):
-    text: str = Field("", max_length=1000)  # spoken: "aloo 20 kilo, maggi 48"
-    lines: list[StockLine] = Field(default_factory=list, max_length=200)  # typed on the list
-
-
-@app.post("/api/stock/add")
-def add_stock(body: StockIn, sid: int = Depends(auth)):
-    """Add quantities to the stock list. Items from the shop-type list are created on first use with the suggested price."""
-    with db() as c:
-        st = c.execute("SELECT shop_type FROM shops WHERE id=?", (sid,)).fetchone()[0]
-        have = {P.loose(i["name"]): i for i in _items(c, sid)}
-        pool = list(have.values()) + [x | {"id": "new:" + x["name"]} for x in K.catalog(st) if P.loose(x["name"]) not in have]
-        by = {str(x["id"]): x for x in pool}
-        want = [(by[str(f["id"])], f["qty"]) for f in P.find_items(P.normalize(body.text), pool, after=True)[0]] if body.text.strip() else []
-        for l in body.lines:
-            x = have.get(P.loose(l.name)) or next((p for p in pool if P.loose(p["name"]) == P.loose(l.name)), None)
-            if x:
-                want.append((x, l.qty))
-        if not want:
-            raise HTTPException(422, T("Koi saaman samajh nahi aaya. Jaise boliye: aloo 20 kilo, maggi 48.", "No items understood. Say it like: potatoes 20 kilo, Maggi 48."))
-        done = []
-        for x, q in want:
-            if str(x["id"]).startswith("new:"):
-                x["id"] = c.execute("INSERT INTO inventory(shop_id,name,aliases,unit,price,stock,created_at) VALUES(?,?,?,?,?,0,?) RETURNING id",
-                                    (sid, x["name"], x["aliases"], x["unit"], x["price"], now())).fetchone()[0]
-            c.execute("UPDATE inventory SET stock=stock+? WHERE id=? AND shop_id=?", (q, x["id"], sid))
-            done.append(f"{x['name']} {_q(q, x['unit'])}")
-        return {"items": _items(c, sid), "say": T(f"Stock mein jod diya: {', '.join(done)}.", f"Added to stock: {', '.join(done)}.")}
-
-
-def _q(qty, unit):
-    """1 -> 'ek', 0.25 kg -> '250 gram' for speech/notes."""
-    if unit in ("kg", "litre") and qty < 1:
-        return f"{_fmt(qty * 1000)} {'gram' if unit == 'kg' else 'ml'}"
-    return f"{_fmt(qty)} {dict(kg='kilo', litre='litre', dozen='darjan', packet='packet').get(unit, '')}".strip()
-
-
+# shortcut: the inventory table (stock list, removed) is left in existing databases untouched
 def _standing(cust):
     b = cust["balance"]
     if b > 0:
@@ -697,107 +580,6 @@ def _standing(cust):
     if b < 0:
         return T(f"{cust['name']} ka {_fmt(-b)} rupaye advance jama hai.", f"{cust['name']} has {_fmt(-b)} rupees paid in advance.")
     return T(f"{cust['name']} ka koi baaki nahi hai.", f"{cust['name']} has nothing due.")
-
-
-class Line(BaseModel):
-    item_id: int
-    qty: float = Field(gt=0, le=10_000)
-
-
-class BillIn(BaseModel):
-    text: str = Field("", max_length=500)
-    lines: list[Line] = Field(default_factory=list, max_length=100)
-    customer_id: int | None = None
-    mode: str | None = Field(None, pattern="^(cash|credit|split)$")
-    cash_part: float | None = Field(None, gt=0)  # split: paid in cash now, the rest goes on udhaar
-    request_id: str = Field(default_factory=lambda: uuid.uuid4().hex, max_length=64)
-
-
-def _bill_route(c, sid, text, d, cs):
-    """From the main voice flow: items from the shop's list spoken without a rupee amount -> open a bill (or answer stock)."""
-    inv = _items(c, sid)
-    if not inv or d["intent"] in ("PAYMENT", "QUERY_ITEMS", "REMIND", "OPEN_SHOP", "CLOSE_SHOP", "QUERY_TODAY"):
-        return None
-    found, rest = P.find_items(d["normalized"], inv)
-    if not found or P.parse_amount(" ".join(rest)) is not None:  # "2 kilo cheeni 140": the shop said the price, keep the plain udhaar flow
-        return None
-    if P._has(d["normalized"], P.STOCK_WORDS):
-        by = {i["id"]: i for i in inv}
-        say = " ".join(T(f"{by[f['id']]['name']} {_q(max(by[f['id']]['stock'], 0), by[f['id']]['unit'])} bacha hai.", f"{_q(max(by[f['id']]['stock'], 0), by[f['id']]['unit'])} of {by[f['id']]['name']} left.") for f in found)
-        return {"status": "answer", "say": say}
-    return _bill(c, sid, BillIn(text=text))
-
-
-@app.post("/api/bill")
-def bill(body: BillIn, sid: int = Depends(auth)):
-    """One step of a spoken bill. The app sends back the running lines/customer/mode each time; saves when udhaar/cash is chosen."""
-    with db() as c:
-        return _bill(c, sid, body)
-
-
-def _bill(c, sid, body: BillIn):
-    inv = {i["id"]: i for i in _items(c, sid)}
-    t = P.normalize(body.text)
-    if t and (P.yes_no(t) == "no" or P._has(t, P._words(["cancel", "radd", "rehne do", "chhodo", "bill hatao"]))) and not P.find_items(t, list(inv.values()))[0]:
-        return {"status": "bill_cancelled", "say": T("Theek hai, bill radd kar diya.", "Okay, bill cancelled.")}
-    found, rest = P.find_items(t, list(inv.values())) if t else ([], [])
-    qty = {l.item_id: l.qty for l in body.lines if l.item_id in inv}
-    for f in found:
-        qty[f["id"]] = qty.get(f["id"], 0) + f["qty"]
-    rest_t = " ".join(rest)
-    # udhaar/cash counts only as an answer after the total was read out, never in a sentence that adds items
-    mode = body.mode or (None if found else "cash" if P._has(rest_t, P.CASH_WORDS) else "credit" if P._has(rest_t, P.CREDIT_WORDS) else None)
-    cs, cust = customers(c, sid), None
-    if body.customer_id:
-        cust = next((x for x in cs if x["id"] == body.customer_id), None)
-    name = P.parse_name(rest_t)
-    if name and not P._has(name, P.DONE_WORDS + P.CASH_WORDS):
-        m = [x for x in _match(c, sid, name, cs) if x["score"] >= 0.85]
-        cust = m[0] if m else cust
-    lines = [{"item_id": i, "name": inv[i]["name"], "unit": inv[i]["unit"], "qty": round(q, 3), "price": inv[i]["price"],
-              "amount": round(q * inv[i]["price"], 2), "stock": inv[i]["stock"]} for i, q in qty.items()]
-    total = round(sum(l["amount"] for l in lines), 2)
-    cash_part = body.cash_part
-    if not found and body.mode is None and (sp := P.split_pay(rest_t, total)):  # "500 cash, baaki udhaar"
-        mode, cash_part = "split", sp[0]
-    paid = P.parse_amount(rest_t) if mode == "cash" and not found else None  # "cash, 500 diye" -> change
-    out = {"status": "bill", "lines": lines, "total": total, "customer": cust, "mode": mode, "cash_part": cash_part}
-    if not lines:
-        return out | {"status": "bill_cancelled" if not t else "bill", "say": T("Kaunsa saaman? List wale naam boliye, jaise ek kilo aloo.", "Which items? Say names from your list, like one kilo potatoes.")}
-    short = [l for l in lines if l["qty"] > l["stock"]]
-    warn = " ".join(T(f"{l['name']} stock mein sirf {_q(max(l['stock'], 0), l['unit'])} hai.", f"Only {_q(max(l['stock'], 0), l['unit'])} of {l['name']} in stock.") for l in short)
-    if mode in ("credit", "split") and not cust:
-        return out | {"say": T(f"Kul {_fmt(total)} rupaye. Kiske khate mein likhoon?", f"Total {_fmt(total)} rupees. Whose account should I add it to?")}
-    if not mode:
-        said = ", ".join(f"{_q(l['qty'], l['unit'])} {l['name']}" for l in lines[-len(found):] or lines) if found else ""
-        ask = T(f"{said + '. ' if said else ''}Kul {_fmt(total)} rupaye. {_standing(cust) + ' ' if cust else ''}{warn + ' ' if warn else ''}Aur kuch? Nahi to boliye udhaar ya cash.",
-                f"{said + '. ' if said else ''}Total {_fmt(total)} rupees. {_standing(cust) + ' ' if cust else ''}{warn + ' ' if warn else ''}Anything else? Otherwise say credit or cash.")
-        return out | {"say": ask}
-    # save: one atomic write; request_id makes a double tap harmless
-    if c.execute("SELECT 1 FROM sales WHERE request_id=? AND shop_id=?", (body.request_id, sid)).fetchone():
-        return out | {"status": "bill_saved", "say": T("Yeh bill pehle hi save ho chuka hai.", "This bill is already saved.")}
-    note = ", ".join(f"{_q(l['qty'], l['unit'])} {l['name']}" for l in lines)[:200]
-    c.execute("INSERT INTO sales(shop_id,customer_id,mode,total,items,created_at,request_id) VALUES(?,?,?,?,?,?,?)",
-              (sid, cust["id"] if cust else None, "cash" if mode == "split" else mode, cash_part if mode == "split" else total, note, now(), body.request_id))  # split: the sale row is the cash part
-    for l in lines:
-        c.execute("UPDATE inventory SET stock=stock-? WHERE id=? AND shop_id=?", (l["qty"], l["item_id"], sid))
-    if mode == "split":
-        credit = round(total - cash_part, 2)
-        c.execute("INSERT INTO transactions(customer_id,type,amount,description,created_at,request_id) VALUES(?,?,?,?,?,?)",
-                  (cust["id"], "CREDIT", credit, f"{note} ({_fmt(cash_part)} cash)"[:200], now(), body.request_id))
-        cust = customers(c, sid, cust["id"])[0]
-        return out | {"status": "bill_saved", "customer": cust, "receipt_link": _wa(cust, _receipt_text(cust, "CREDIT", credit, note)),
-                      "say": T(f"Ho gaya! {_fmt(cash_part)} cash, aur {_fmt(credit)} {cust['name']} ke khate mein. Ab kul baaki {_fmt(cust['balance'])} rupaye.",
-                               f"Done! {_fmt(cash_part)} in cash and {_fmt(credit)} added to {cust['name']}'s account. Total due now {_fmt(cust['balance'])} rupees.")}
-    if mode == "credit":
-        c.execute("INSERT INTO transactions(customer_id,type,amount,description,created_at,request_id) VALUES(?,?,?,?,?,?)",
-                  (cust["id"], "CREDIT", total, note, now(), body.request_id))
-        cust = customers(c, sid, cust["id"])[0]
-        return out | {"status": "bill_saved", "customer": cust, "receipt_link": _wa(cust, _receipt_text(cust, "CREDIT", total, note)),
-                      "say": T(f"Ho gaya! {_fmt(total)} rupaye {cust['name']} ke khate mein. Ab kul baaki {_fmt(cust['balance'])} rupaye.", f"Done! {_fmt(total)} rupees added to {cust['name']}'s account. Total due now {_fmt(cust['balance'])} rupees.")
-                      if cust["balance"] >= 0 else T(f"Ho gaya! Advance se kata, {cust['name']} ka {_fmt(-cust['balance'])} rupaye advance bacha hai.", f"Done! Taken from the advance; {cust['name']} still has {_fmt(-cust['balance'])} rupees in advance.")}
-    back = T(f" {_fmt(paid - total)} rupaye wapas dijiye.", f" Give back {_fmt(paid - total)} rupees.") if paid and paid > total else ""
-    return out | {"status": "bill_saved", "say": T(f"Ho gaya! {_fmt(total)} rupaye cash.{back} Stock update kar diya.", f"Done! {_fmt(total)} rupees cash.{back} Stock updated.")}
 
 
 class TtsIn(BaseModel):

@@ -10,7 +10,7 @@ Voice-first digital khata for Indian kirana shops. Speak a credit or repayment i
 - **API (FastAPI):** `/preview` parses the sentence and validates it without writing; `/transactions` saves atomically. Balances are always computed on the server.
 - **Language:** Profile → Bhasha switches every word in the app and the assistant's replies between Hinglish and English (sent to the API as an `X-Lang` header).
 - **Login:** each shop signs up with mobile number + 4–6 digit PIN (hashed, locks for 15 min after 5 wrong tries). The app keeps a signed 30-day token; every API call is scoped to that shop.
-- **Data (SQLite / Postgres):** shops, customers, transactions, shop days, stock items, sales. SQLite on the `bolkhata-data` Docker volume; Postgres (Neon) when `DATABASE_URL` is set, required on Vercel so data survives.
+- **Data (SQLite / Postgres):** shops, customers, transactions, shop days, cash sales. SQLite on the `bolkhata-data` Docker volume; Postgres (Neon) when `DATABASE_URL` is set, required on Vercel so data survives.
 
 Flow: tap mic → "Namaste! Aaj kya entry karni hai?" → *"Ramesh ko 250 rupaye ka samaan udhaar diya"* → "Ramesh Kumar ke khate mein 250 rupaye jod doon?" → *"haan"* → "Ho gaya! Ramesh Kumar ka total udhaar ab 750 rupaye hai."
 
@@ -46,9 +46,6 @@ Builds the app, runs it on this Mac and prints a public **https** link (Cloudfla
 | Mohan ko dedh hazaar udhaar | ₹1,500 |
 | Kamla ko 90 rupaye udhaar | New customer → asks before creating |
 | Mohan ka balance kitna hai / kul udhaar kitna hai | Spoken balance answer |
-| Ek kilo aloo, ek Maggi, 1 kg kaju, 1 surf | Bill from your **Maal** (stock) list: reads total → "aur kuch?" → say *udhaar* or *cash* |
-| Ramesh ko 2 kilo aloo aur ek Rin | Same bill, but first tells Ramesh's dues / advance; *udhaar* adds it to his khata |
-| Aloo kitna bacha hai | Stock left |
 
 Then answer **haan / nahi** by voice (or the buttons). Mic blocked or not Chrome? The app shows how to allow it and the sample buttons + text box run the same flow.
 

@@ -1,9 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
-import { api, auth, rs, when, type Shop, type Customer, type Dashboard, type Preview, type Tx, type Item, type Bill, type Suggest } from './api'
+import { api, auth, rs, when, type Shop, type Customer, type Dashboard, type Preview, type Tx } from './api'
 import { LANGS, canListen, stopSpeaking, lastAlternatives, lastUnclear, listen, speak, wake, type Lang, type Listener } from './voice'
 import * as VP from './voiceprint'
 
-type Page = 'talk' | 'overview' | 'customers' | 'stock' | 'transactions' | 'settings'
+type Page = 'talk' | 'overview' | 'customers' | 'transactions' | 'settings'
 type Phase = 'idle' | 'speaking' | 'listening' | 'waiting' | 'thinking'
 const SAMPLES_EN = [ // phrases the parser understands in English
   'Ramesh 250 credit',
@@ -47,7 +47,6 @@ const I: Record<string, string[]> = {
   overview: ['M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8', 'M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'],
   customers: ['M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2', 'M9 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z', 'M22 21v-2a4 4 0 0 0-3-3.87', 'M16 3.13a4 4 0 0 1 0 7.75'],
   transactions: ['M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z', 'M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8', 'M12 17.5v-11'],
-  stock: ['M21 8 12 3 3 8v8l9 5 9-5z', 'M3 8l9 5 9-5', 'M12 13v8'],
   settings: ['M12 3a5 5 0 1 0 0 10 5 5 0 0 0 0-10Z', 'M20 21a8 8 0 0 0-16 0'],
   power: ['M12 2v10', 'M18.4 6.6a9 9 0 1 1-12.77.04'],
   search: ['M11 3a8 8 0 1 0 0 16 8 8 0 0 0 0-16Z', 'm21 21-4.3-4.3'],
@@ -61,7 +60,7 @@ const tagOf = (credit: boolean, tr: Tr) => credit
 const initials = (n: string) => n.split(' ').map((w) => w[0]).slice(0, 2).join('').toUpperCase()
 const time = (iso: string) => when(iso).split(', ').pop()!
 
-const navOf = (tr: Tr): [Page, string, string][] => [['overview', tr('Ghar', 'Home'), tr('Aaj ki dukaan', "Today's shop")], ['customers', tr('Khata', 'Customers'), tr('Grahak', 'Customers')], ['stock', tr('Maal', 'Stock'), tr('Dukaan ka saaman', 'Shop items')],
+const navOf = (tr: Tr): [Page, string, string][] => [['overview', tr('Ghar', 'Home'), tr('Aaj ki dukaan', "Today's shop")], ['customers', tr('Khata', 'Customers'), tr('Grahak', 'Customers')],
   ['talk', tr('Bolo', 'Speak'), tr('Bolke entry', 'Voice entry')], ['transactions', tr('Hisab', 'Transactions'), tr('Saari entries', 'All entries')], ['settings', tr('Aap', 'Profile'), tr('Settings', 'Settings')]]
 
 export default function App() {
@@ -80,13 +79,10 @@ export default function App() {
   )
 }
 
-const SHOP_TYPES: [string, string, string][] = [['kirana', 'Kirana / General store', 'Kirana / General store'], ['sabzi', 'Sabzi aur phal', 'Vegetables & fruits'],
-  ['dairy', 'Doodh, dairy aur bakery', 'Dairy & bakery'], ['stationery', 'Stationery', 'Stationery'], ['paan', 'Paan, chai aur snacks', 'Paan, tea & snacks'], ['other', 'Kuch aur', 'Something else']]
-
 function Login({ done }: { done: (token: string, shop: Shop) => void }) {
   const tr = useT()
   const [mode, setMode] = useState<'login' | 'signup'>('login')
-  const [f, setF] = useState({ shop_name: '', owner: '', phone: '', pin: '', pin2: '', email: '', otp: '', demo: false, shop_type: '' })
+  const [f, setF] = useState({ shop_name: '', owner: '', phone: '', pin: '', pin2: '', email: '', otp: '', demo: false })
   const [sent, setSent] = useState('') // email the OTP went to
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
@@ -101,7 +97,7 @@ function Login({ done }: { done: (token: string, shop: Shop) => void }) {
         setSent(f.email); setF({ ...f, otp: o.dev_code || '' })
       } else {
         const r = mode === 'login' ? await api.login(f.phone, f.pin)
-          : await api.signup({ shop_name: f.shop_name, owner: f.owner || undefined, phone: f.phone, pin: f.pin, email: f.email, otp: f.otp, demo: f.demo, shop_type: f.shop_type })
+          : await api.signup({ shop_name: f.shop_name, owner: f.owner || undefined, phone: f.phone, pin: f.pin, email: f.email, otp: f.otp, demo: f.demo })
         done(r.token, r.shop)
       }
     } catch (e) { setErr((e as Error).message) }
@@ -116,11 +112,6 @@ function Login({ done }: { done: (token: string, shop: Shop) => void }) {
         <h1 className="font-display text-[24px] font-extrabold text-navy">{mode === 'login' ? tr('Login karein', 'Log in') : tr('Naya khata banaiye', 'Create an account')}</h1>
         {mode === 'signup' && <>
           <label className="grid gap-1 text-sm text-muted">{tr('Dukaan ka naam', 'Shop name')}<input required maxLength={80} className={cls} value={f.shop_name} onChange={set('shop_name')} autoComplete="organization" /></label>
-          <label className="grid gap-1 text-sm text-muted">{tr('Dukaan kis cheez ki hai?', 'What kind of shop?')}
-            <select required className={cls} value={f.shop_type} onChange={set('shop_type')}>
-              <option value="" disabled>{tr('Chuniye', 'Choose')}</option>
-              {SHOP_TYPES.map(([id, h, e]) => <option key={id} value={id}>{tr(h, e)}</option>)}
-            </select></label>
           <label className="grid gap-1 text-sm text-muted">{tr('Aapka naam (optional)', 'Your name (optional)')}<input maxLength={80} className={cls} value={f.owner} onChange={set('owner')} autoComplete="name" /></label>
         </>}
         <label className="grid gap-1 text-sm text-muted">{tr('Mobile number', 'Mobile number')}<input required inputMode="tel" autoComplete="tel" className={cls} placeholder="98765 43210" value={f.phone} onChange={set('phone')} /></label>
@@ -212,13 +203,12 @@ function Ledger({ shop: me, logout, lang, setLang, autoOpen }: { shop: Shop | nu
           {page === 'customers' && (openCustomer
             ? <CustomerDetail id={openCustomer} tick={tick} back={() => setOpenCustomer(null)} onStart={talk} onSaved={refresh} />
             : <Customers tick={tick} open={setOpenCustomer} onCreated={refresh} total={dash?.total_outstanding} onStart={talk} />)}
-          {page === 'stock' && <Stock lang={lang} />}
           {page === 'transactions' && <Transactions tick={tick} onStart={talk} />}
           {page === 'settings' && <Settings me={me} logout={logout} lang={lang} setLang={setLang} shopOpen={shopOpen} busy={shopBusy} onClose={() => shop('close')} />}
         </div>
       </main>
 
-      <nav className="fixed inset-x-0 bottom-0 z-10 grid grid-cols-5 border-t border-line bg-paper pb-[env(safe-area-inset-bottom)] md:hidden">
+      <nav className="fixed inset-x-0 bottom-0 z-10 grid grid-cols-4 border-t border-line bg-paper pb-[env(safe-area-inset-bottom)] md:hidden">
         {NAV.filter(([p]) => p !== 'talk').map(([p, l]) => (
           <button key={p} onClick={() => go(p)} className={`flex flex-col items-center gap-0.5 py-2 font-display text-[11px] font-bold ${page === p ? 'text-due' : 'text-muted'}`}>
             <Icon n={p} className="size-5" />{l}
@@ -499,27 +489,6 @@ function Assistant({ lang, onSaved, openCustomer, shopOpen, setShopOpen, startTi
         } catch (e) { await say(`${tr('Kuch entry save nahi hui', 'Some entries were not saved')}: ${(e as Error).message}`) }
         break
       }
-      case 'bill': {
-        let b: Bill = { status: 'bill', lines: p.lines!, total: p.total!, customer: p.customer ?? null, mode: p.mode ?? null, say: p.say }
-        while (b.status === 'bill') {
-          const a = await ask()
-          if (session.current !== id) return
-          try {
-            b = await api.bill({ text: a, lines: b.lines.map((l) => ({ item_id: l.item_id, qty: l.qty })), customer_id: b.customer?.id, mode: b.mode, cash_part: b.cash_part, request_id: requestId })
-          } catch (e) { await say(`Error: ${(e as Error).message}`); continue }
-          if (session.current !== id) return
-          setHeard(a); setPreview({ ...p, ...b, intent: 'CREDIT', customer: b.customer ?? undefined })
-          await say(b.say)
-          if (session.current !== id) return
-        }
-        setPreview(null)
-        if (b.status === 'bill_saved') {
-          onSaved()
-          if (b.customer) { setSaved(b.customer); lastCustomer.current = b.customer.id }
-          if (b.customer?.phone && b.receipt_link) setLink({ href: b.receipt_link, label: tr(`${b.customer.name} ko WhatsApp receipt bhejo`, `Send WhatsApp receipt to ${b.customer.name}`) })
-        }
-        break
-      }
       case 'missing_intent': { const a = await ask(); if (session.current === id) return handle(`${text} ${a}`, id, customerId); return }
       case 'shop': {
         try {
@@ -627,22 +596,6 @@ function Assistant({ lang, onSaved, openCustomer, shopOpen, setShopOpen, startTi
         </div>
       )}
 
-      {preview?.status === 'bill' && preview.lines && (
-        <div className="card w-full p-4 text-left">
-          <ul>{preview.lines.map((l) => (
-            <li key={l.item_id} className="flex items-center justify-between gap-3 border-b border-line py-2.5">
-              <span><b>{l.name}</b> <span className="text-sm text-muted">{l.qty} {l.unit} × {rs(l.price)}</span>{l.qty > l.stock && <span className="tag ml-2 bg-gold/30 text-[10px] text-navy">{tr('STOCK KAM', 'LOW STOCK')}</span>}</span>
-              <span className="font-mono font-semibold">{rs(l.amount)}</span>
-            </li>))}</ul>
-          <div className="flex justify-between border-t-2 border-ink pt-3 font-display text-xl font-extrabold"><span>{tr('Kul', 'Total')}</span><span className="font-mono">{rs(preview.total!)}</span></div>
-          {preview.customer && <p className={`mt-2 text-sm ${preview.customer.balance > 0 ? 'text-due' : 'text-got'}`}>{preview.customer.name}: {preview.customer.balance > 0 ? tr(`${rs(preview.customer.balance)} pehle se baaki`, `${rs(preview.customer.balance)} already due`) : preview.customer.balance < 0 ? tr(`${rs(preview.customer.balance)} advance jama`, `${rs(preview.customer.balance)} paid in advance`) : tr('koi baaki nahi', 'nothing due')}</p>}
-          <div className="mt-4 flex gap-3">
-            <button onClick={() => reply('cancel')} className="btn-line">{tr('Radd', 'Cancel')}</button>
-            <button onClick={() => reply('udhaar')} className="btn-line flex-1">{tr('Udhaar', 'Credit')}</button>
-            <button onClick={() => reply('cash')} className="btn-red flex-1">{tr('Cash', 'Cash')}</button>
-          </div>
-        </div>
-      )}
       {preview?.status === 'ambiguous' && (
         <div className="grid w-full gap-2 sm:grid-cols-2">
           {preview.matches!.map((m) => (
@@ -865,92 +818,6 @@ function CustomerDetail({ id, tick, back, onStart, onSaved }: { id: number; tick
         <ul>{c.transactions.map((t) => <TxRow key={t.id} t={t} showName={false} />)}</ul>
         {!c.transactions.length && <EmptyState small art="book" onStart={onStart} title={tr(`${c.name} ka khata khaali hai`, `${c.name}'s account is empty`)} sub={tr('Pehla udhaar ya payment boliye.', 'Speak the first credit or payment.')} />}
       </section>
-    </div>
-  )
-}
-
-function Stock({ lang }: { lang: Lang }) {
-  const tr = useT()
-  const [list, setList] = useState<Item[]>([])
-  const [cat, setCat] = useState<{ shop_type: string | null; items: Suggest[] } | null>(null)
-  const [qty, setQty] = useState<Record<string, string>>({})
-  const [said, setSaid] = useState('')
-  const [msg, setMsg] = useState('')
-  const [mic, setMic] = useState(false)
-  const loadCat = () => api.catalog().then(setCat)
-  useEffect(() => { void loadCat() }, [])
-  const addStock = async (b: { text?: string; lines?: { name: string; qty: number }[] }) => {
-    setMsg('')
-    try { const r = await api.addStock(b); setList(r.items); setQty({}); setSaid(''); setMsg(r.say); void speak(r.say, lang); void loadCat() } catch (x) { setMsg((x as Error).message) }
-  }
-  const talkStock = async () => {
-    setMic(true); setSaid('')
-    try { const t = await listen(lang, setSaid, () => {}, 0); if (t) await addStock({ text: t }) } catch { setMsg(tr('Mic nahi chala. Neeche likh dijiye.', "Mic didn't work. Type below instead.")) }
-    setMic(false)
-  }
-  const typed = Object.entries(qty).filter(([, v]) => +v > 0).map(([name, v]) => ({ name, qty: +v }))
-  const blank = { name: '', aliases: '', unit: 'pc' as Item['unit'], price: '', stock: '' }
-  const [f, setF] = useState(blank)
-  const [edit, setEdit] = useState<number | undefined>()
-  const [err, setErr] = useState('')
-  const load = () => api.items().then(setList)
-  useEffect(() => { void load() }, [])
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault(); setErr('')
-    try { await api.saveItem({ ...f, price: +f.price, stock: +f.stock || 0 }, edit); setF(blank); setEdit(undefined); void load() } catch (x) { setErr((x as Error).message) }
-  }
-  const pick = (i: Item) => { setEdit(i.id); setF({ name: i.name, aliases: i.aliases || '', unit: i.unit, price: String(i.price), stock: String(i.stock) }) }
-  const cls = 'h-11 w-full rounded-[10px] border border-line bg-white px-3 text-[16px] outline-none focus:border-navy'
-  const units: [Item['unit'], string][] = [['pc', tr('piece', 'piece')], ['packet', 'packet'], ['kg', 'kilo'], ['litre', 'litre'], ['dozen', tr('darjan', 'dozen')]]
-  return (
-    <div className="flex flex-col gap-5">
-      {cat && !cat.shop_type && (
-        <div className="card p-4">
-          <div className="mb-2 font-display font-bold text-navy">{tr('Aapki dukaan kis cheez ki hai? Uske hisaab se saaman ki list dikhayenge.', "What kind of shop is it? We'll show a ready item list for it.")}</div>
-          <div className="flex flex-wrap gap-2">{SHOP_TYPES.map(([id, h, e]) => <button key={id} onClick={async () => { await api.setShopType(id); void loadCat() }} className="btn-line">{tr(h, e)}</button>)}</div>
-        </div>
-      )}
-      {(cat?.items.length || 0) > 0 && (
-        <div className="card p-4">
-          <div className="font-display text-lg font-bold text-navy">{tr('Aapki dukaan ka saaman', 'Items for your shop')}</div>
-          <p className="mb-3 text-sm text-muted">{tr('Bas maatra boliye, jaise "aloo 20 kilo, maggi 48". Ya neeche likhiye.', 'Just say the quantities, like "potatoes 20 kilo, Maggi 48". Or type them below.')}</p>
-          <button onClick={talkStock} disabled={mic} className="btn-red mb-2 flex h-12 w-full items-center justify-center gap-2"><Icon n="talk" className="size-5" />{mic ? tr('Sun rahi hoon…', 'Listening…') : tr('Bolke stock jodo', 'Speak the stock')}</button>
-          {said && <p className="mb-2 text-center text-muted">“{said}”</p>}
-          <ul className="max-h-[50vh] overflow-y-auto">{cat!.items.map((s) => (
-            <li key={s.name} className="flex items-center justify-between gap-3 border-b border-line py-2">
-              <span><b>{s.name}</b> <span className="text-sm text-muted">{rs(s.price)}/{s.unit}</span></span>
-              <input inputMode="decimal" type="number" min={0} step="any" aria-label={`${s.name} ${tr('maatra', 'quantity')}`} placeholder={s.unit}
-                className="h-10 w-24 rounded-[10px] border border-line bg-white px-2 text-right" value={qty[s.name] || ''} onChange={(e) => setQty({ ...qty, [s.name]: e.target.value })} />
-            </li>))}</ul>
-          {typed.length > 0 && <button onClick={() => addStock({ lines: typed })} className="btn-red mt-3 h-11 w-full">{tr(`${typed.length} saaman stock mein jodo`, `Add ${typed.length} items to stock`)}</button>}
-          <p className="mt-2 text-xs text-muted">{tr('Daam andaaze se hain, jodne ke baad badal sakte hain.', 'Prices are rough guesses; edit them after adding.')}</p>
-        </div>
-      )}
-      {msg && <p role="status" className="rounded-xl bg-mist p-3 text-navy">{msg}</p>}
-      <form onSubmit={submit} className="card grid gap-3 p-4 sm:grid-cols-2">
-        <label className="grid gap-1 text-sm text-muted">{tr('Saaman ka naam', 'Item name')}<input required maxLength={60} className={cls} placeholder="Aloo" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
-        <label className="grid gap-1 text-sm text-muted">{tr('Dusre naam (optional)', 'Other names (optional)')}<input maxLength={200} className={cls} placeholder="aalu, potato" value={f.aliases} onChange={(e) => setF({ ...f, aliases: e.target.value })} /></label>
-        <label className="grid gap-1 text-sm text-muted">{tr('Kis hisaab se', 'Sold by')}<select className={cls} value={f.unit} onChange={(e) => setF({ ...f, unit: e.target.value as Item['unit'] })}>{units.map(([u, l]) => <option key={u} value={u}>{l}</option>)}</select></label>
-        <label className="grid gap-1 text-sm text-muted">{tr('Daam (₹ per unit)', 'Price (₹ per unit)')}<input required inputMode="decimal" type="number" min={0} step="any" className={cls} value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} /></label>
-        <label className="grid gap-1 text-sm text-muted">{tr('Stock kitna hai', 'Stock in hand')}<input inputMode="decimal" type="number" step="any" className={cls} value={f.stock} onChange={(e) => setF({ ...f, stock: e.target.value })} /></label>
-        <div className="flex items-end gap-2">
-          {edit && <button type="button" onClick={() => { setEdit(undefined); setF(blank) }} className="btn-line h-11">{tr('Chhodo', 'Cancel')}</button>}
-          <button className="btn-red h-11 flex-1">{edit ? tr('Badlo', 'Update') : tr('Jodo', 'Add item')}</button>
-        </div>
-        {err && <p role="alert" className="text-sm text-due sm:col-span-2">{err}</p>}
-      </form>
-      <ul>{list.map((i) => (
-        <li key={i.id} className="flex items-center justify-between gap-3 border-b border-line py-3">
-          <button onClick={() => pick(i)} className="min-w-0 text-left">
-            <b>{i.name}</b> <span className="text-sm text-muted">{rs(i.price)}/{i.unit}</span>
-            {i.aliases && <span className="block truncate text-xs text-muted">{i.aliases}</span>}
-          </button>
-          <span className="flex items-center gap-3">
-            <span className={`font-mono text-sm font-semibold ${i.stock <= 0 ? 'text-due' : i.stock < 5 ? 'text-navy' : 'text-got'}`}>{i.stock <= 0 ? tr('Khatam', 'Out') : `${i.stock} ${i.unit}`}</span>
-            <button onClick={async () => { if (confirm(tr(`${i.name} hatayein?`, `Remove ${i.name}?`))) { await api.deleteItem(i.id); void load() } }} aria-label={tr('Hatao', 'Remove')} className="text-muted hover:text-due">✕</button>
-          </span>
-        </li>))}</ul>
-      {!list.length && <p className="py-6 text-center text-muted">{tr('Dukaan ka saaman jodiye. Phir bolke bill banaiye: "ek kilo aloo, do maggi".', 'Add your shop items. Then make bills by voice: "one kilo potatoes, two Maggi".')}</p>}
     </div>
   )
 }
