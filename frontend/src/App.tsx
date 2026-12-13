@@ -443,10 +443,12 @@ function Assistant({ lang, onSaved, openCustomer, setShopOpen, startTick = 0 }: 
     if (useMic) hear(silenceMs, onSilence); else setPhase('waiting')
   })
 
-  const yesNo = async (id: number): Promise<boolean | null> => {
+  /** true / false, null if the session moved on, or a string: more to add to the entry ("aur 1 kilo kaju bhi"). */
+  const yesNo = async (id: number, more = false): Promise<boolean | null | string> => {
     for (let i = 0; i < 3; i++) {
       const a = await ask()
       if (session.current !== id) return null
+      if (more && /\b(aur|bhi|also|and|plus|और|भी)\b|\d/i.test(a)) return a
       const r = (await api.yesno(a)).answer
       if (r) return r === 'yes'
       await say(tr('Haan ya nahi boliye.', 'Please say yes or no.'))
@@ -475,8 +477,9 @@ function Assistant({ lang, onSaved, openCustomer, setShopOpen, startTick = 0 }: 
     switch (p.status) {
       case 'confirm':
       case 'new_customer': {
-        const ok = await yesNo(id)
+        const ok = await yesNo(id, true)
         if (ok === null) return
+        if (typeof ok === 'string') return handle(`${text} aur ${ok}`, id, p.customer?.id) // add to the same entry and re-price
         if (!ok) { setPreview(null); await say(tr('Theek hai, entry radd kar di.', 'Okay, entry cancelled.')); break }
         try {
           const r = await api.save({ customer_id: p.customer?.id, new_customer_name: p.customer ? undefined : p.name!, type: p.intent, amount: p.amount!, description: p.items || text, request_id: requestId, cash_part: p.cash_part ?? undefined, spoken: spoken.join(' · ') || undefined })
@@ -532,6 +535,16 @@ function Assistant({ lang, onSaved, openCustomer, setShopOpen, startTick = 0 }: 
         if (pick) return handle(text, id, pick)
         await say(tr('Grahak nahi mila. Entry radd kar di.', 'Customer not found. Entry cancelled.')); setPreview(null)
         break
+      }
+      case 'missing_price': { // item not on the Saaman list: ask its price, add it, then price the whole bill again
+        const u = p.unpriced![0]
+        const a = await ask()
+        if (session.current !== id) return
+        const price = (await api.amount(a)).amount
+        if (price == null) { await say(tr('Daam samajh nahi aaya. Entry dobara boliye.', "I didn't get the price. Please say the entry again.")); break }
+        await api.addItem({ name: u.name, unit: u.unit, price, aliases: null })
+        await say(tr(`${u.name} ${price} rupaye ${u.unit === 'pc' ? 'ka' : 'per ' + u.unit}, saaman list mein jod diya.`, `Added ${u.name} at ${price} rupees${u.unit === 'pc' ? '' : ' per ' + u.unit} to the item list.`))
+        return handle(text, id, customerId)
       }
       case 'missing_amount': { const a = await ask(); if (session.current === id) return handle(`${text} ${a}`, id, customerId) ; return }
       case 'missing_customer': { const a = await ask(); if (session.current === id) return handle(lang === 'en' ? `${a} ${text}` : `${a} ko ${text}`, id) ; return }

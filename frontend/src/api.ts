@@ -5,9 +5,10 @@ export type Item = { id: number; name: string; unit: string; price: number; alia
 export type BillLine = { name: string; qty: number; unit: string; price: number; total: number }
 export type Preview = {
   bill?: BillLine[]; bill_total?: number
+  unpriced?: { name: string; qty: number; unit: string }[] // items not on the price list: ask their price
   lang?: 'en' | 'hinglish'
   view?: boolean // 'Rahul ka khata dikhao': open that khata
-  status: 'confirm' | 'new_customer' | 'ambiguous' | 'missing_amount' | 'missing_customer' | 'invalid_amount' | 'unclear' | 'unknown_customer' | 'answer' | 'multi' | 'remind' | 'remind_all' | 'missing_intent' | 'shop' | 'noted'
+  status: 'confirm' | 'new_customer' | 'ambiguous' | 'missing_amount' | 'missing_customer' | 'invalid_amount' | 'unclear' | 'unknown_customer' | 'missing_price' | 'answer' | 'multi' | 'remind' | 'remind_all' | 'missing_intent' | 'shop' | 'noted'
   intent: string; name: string | null; amount: number | null; say: string; heard: string; items?: string | null
   customer?: Customer; matches?: Customer[]; new_balance?: number; duplicate?: boolean; risk?: string | null; link?: string; action?: 'open' | 'close'
   cash_part?: number | null; channel?: 'whatsapp' | 'call'
@@ -62,6 +63,7 @@ export const api = {
   runAutoRemind: () => call<{ call: number; whatsapp: number; say: string }>('/remind/auto', {}),
   remindAll: (channel: 'whatsapp' | 'call') => call<{ sent: number; say: string }>('/remind/all', { channel }),
   remind: (id: number) => call<{ link: string }>(`/customers/${id}/remind`),
+  amount: (text: string) => call<{ amount: number | null }>('/amount', { text }),
   yesno: (text: string) => call<{ answer: 'yes' | 'no' | null }>('/yesno', { text }),
 }
 

@@ -262,4 +262,16 @@ def test_llm_items_priced(monkeypatch):
     cl = TestClient(main.app)
     cl.headers["Authorization"] = "Bearer " + su(cl, {"shop_name": "J", "phone": "9000000999", "pin": "1234"}).json()["token"]
     p = cl.post("/api/transactions/preview", json={"text": "ramu wo do peele packet aur aadha wala le gaya"}).json()
-    assert p["amount"] == 2 * 14 + 80 and len(p["bill"]) == 2 and p["status"] in ("confirm", "new_customer"), p
+    assert p["bill_total"] == 2 * 14 + 80 and len(p["bill"]) == 2 and p["status"] == "missing_price" and p["unpriced"][0]["name"] == "Unicorn", p
+
+
+def test_unpriced_item_asks_price_then_bills():
+    cl = TestClient(main.app)
+    cl.headers["Authorization"] = "Bearer " + su(cl, {"shop_name": "K", "phone": "9000000444", "pin": "1234"}).json()["token"]
+    t = "Ramu ne 2 maggi aur 1 kilo badam liya"
+    p = cl.post("/api/transactions/preview", json={"text": t}).json()
+    assert p["status"] == "missing_price" and p["unpriced"] == [{"name": "Badam", "qty": 1, "unit": "kg"}], p
+    cl.post("/api/inventory", json={"name": "Badam", "unit": "kg", "price": cl.post("/api/amount", json={"text": "900 rupaye"}).json()["amount"]})
+    p = cl.post("/api/transactions/preview", json={"text": t}).json()
+    assert p["amount"] == 28 + 900 and "unpriced" not in p, p
+    assert cl.post("/api/transactions/preview", json={"text": "Ramu ka udhar likh lo"}).json()["status"] == "missing_amount"

@@ -394,12 +394,35 @@ def _bill(c, sid, d):
         return  # only purchases ("dukaan kholo", chit-chat about chai are not bills)
     inv = _inv(c, sid)
     found, rest = P.find_items(d["normalized"], inv) if inv else ([], [])
+    unpriced = _unpriced(d, inv, bool(found))
+    if unpriced and P.parse_amount(" ".join(rest)) is None:
+        d["unpriced"] = unpriced  # ask its price, add it to Saaman, then price the whole bill
     if not found:
         return
     words = {w for i in inv for n in [i["name"], *(i["aliases"] or "").split(",")] for w in P.normalize(n).split()}
     if d["name"] and (d["name"] in words or P.normalize(d["name"]) in words):
         d["name"] = P.parse_name(" ".join(rest))  # the "name" was an item word ("arhar"): pick the name from what's left
     _priced(d, inv, found, P.parse_amount(" ".join(rest)))  # a rupee amount said besides the quantities wins over the price list
+
+
+def _unpriced(d, inv, priced_some):
+    """Parts of a purchase that name something not on the price list: 'aur 1 kilo kaju' -> [{name: Kaju, qty: 1, unit: kg}]."""
+    out = []
+    for part in P.split_entries(d["normalized"]):
+        t = P.normalize(part)
+        if inv and P.find_items(t, inv)[0]:
+            continue
+        ws = t.split()
+        unit = next((u for w, u in [("kilo", "kg"), ("kg", "kg"), ("kilogram", "kg"), ("litre", "litre"), ("liter", "litre"), ("ltr", "litre"),
+                                     ("packet", "packet"), ("dozen", "dozen"), ("darjan", "dozen")] if w in ws), None)
+        runs = P._runs(t)
+        if not (priced_some or unit or runs):
+            continue  # nothing says this is goods ("Ramu ka udhar likh lo")
+        what = P.items(t, d["name"])
+        words = [w for w in (what or "").split() if w.isalpha() and P._num(w) is None and w not in P._UNITS and w not in P._words(["bhi", "add", "karo", "kar", "le", "gaya", "liya", "liye"])]
+        if words:
+            out.append({"name": " ".join(words).title(), "qty": runs[0][0] if runs else 1, "unit": unit or "pc"})
+    return out
 
 
 def _priced(d, inv, found, said):
@@ -620,7 +643,11 @@ def _preview(body: PreviewIn, sid: int):
                 (d["amount"] is None or (not d["name"] and not body.last_customer_id)))) and (g := _llm(text, [x["name"] for x in cs], next((x["name"] for x in cs if x["id"] == body.last_customer_id), None), _inv(c, sid))):
             inv = _inv(c, sid)
             key = {P.normalize(i["name"]): i["id"] for i in inv}
-            found = [{"id": key[P.normalize(x["item"])], "qty": round(float(x["qty"]), 3)} for x in g.pop("items", []) if P.normalize(x["item"]) in key]
+            its = g.pop("items", [])
+            found = [{"id": key[P.normalize(x["item"])], "qty": round(float(x["qty"]), 3)} for x in its if P.normalize(x["item"]) in key]
+            d.pop("unpriced", None)
+            if (new := [{"name": str(x["item"]).title()[:60], "qty": float(x["qty"]), "unit": "pc"} for x in its if P.normalize(x["item"]) not in key]) and d["amount"] is None:
+                d["unpriced"] = new
             if d["intent"] != "UNKNOWN" and not _mixed(d):  # rules knew the kind of entry, only a name/amount was missing: Claude fills gaps, doesn't overrule
                 g = {"intent": d["intent"], "name": d["name"] or g["name"], "amount": d["amount"] if d["amount"] is not None else g["amount"]}
             d |= g | {"normalized": P.normalize(f"{g['name'] or ''} {g['amount'] or ''}"), "llm": True}  # rules got stuck: Claude read it; confirm step still guards
@@ -690,6 +717,10 @@ def _preview(body: PreviewIn, sid: int):
             if d["pronoun"]:
                 ask += T(" Naam bataiye.", " Tell me the name.")
             return d | {"status": "missing_customer", "say": ask}
+        if d.get("unpriced"):
+            u = d["unpriced"][0]
+            per = {"kg": T("ek kilo", "one kg"), "litre": T("ek litre", "one litre"), "packet": T("ek packet", "one packet"), "dozen": T("ek darjan", "one dozen")}.get(u["unit"], T("ek", "one"))
+            return d | {"status": "missing_price", "matches": matches, "say": T(f"{u['name']} list mein nahi hai. {per} ka daam kitna hai?", f"{u['name']} isn't on the list. What's the price for {per}?")}
         if d["amount"] is None:
             ask = T(f"{who} ko kitne ka udhaar?", f"How much credit for {who}?") if d["intent"] == "CREDIT" else T(f"{who} ne kitne diye?", f"How much did {who} pay?")
             return d | {"status": "missing_amount", "matches": matches, "say": ask}
@@ -840,6 +871,12 @@ def history(customer_id: int | None = None, limit: int = 100, sid: int = Depends
 
 class YesNoIn(BaseModel):
     text: str = Field(max_length=200)
+
+
+@app.post("/api/amount")
+def amount(body: YesNoIn, sid: int = Depends(auth)):
+    """A spoken price ('saadhe teen sau', '900 rupaye') -> number."""
+    return {"amount": P.parse_amount(P.normalize(body.text))}
 
 
 @app.post("/api/yesno")
