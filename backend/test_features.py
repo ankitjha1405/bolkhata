@@ -131,3 +131,19 @@ def test_udhaar_reminders(monkeypatch):
     assert say("sabko yaad dilao")["status"] == "remind_all"
     r = c.post("/api/remind/all", json={"channel": "whatsapp"}).json()
     assert r["sent"] >= 1 and all(k == "Messages" for k, _ in sent[2:])  # only customers with a phone and money due
+
+
+def test_auto_reminders(monkeypatch):
+    sent = []
+    monkeypatch.setattr(main, "_twilio", lambda kind, data: sent.append((kind, data["To"])) or {"sid": "X"})
+    cs = c.get("/api/customers").json()
+    big = [x for x in cs if x["balance"] >= 1000 and x["phone"]]
+    with main.db() as db_:
+        db_.execute("DELETE FROM reminders")
+    r = c.post("/api/remind/auto").json()
+    assert r["call"] == len(big) == r["whatsapp"] and len(sent) == 2 * len(big) and big  # only big dues with a phone
+    assert c.post("/api/remind/auto").json()["call"] == 0  # not again within 3 days
+    assert c.post("/api/shop/auto-remind", json={"auto_remind": True}).json()["auto_remind"] is True
+    assert c.get("/api/cron/reminders").status_code == 401
+    monkeypatch.setenv("CRON_SECRET", "s3")
+    assert c.get("/api/cron/reminders", headers={"Authorization": "Bearer s3"}).status_code == 200

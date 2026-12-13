@@ -898,10 +898,33 @@ function Settings({ me, logout, lang, setLang, shopOpen, busy, onClose }: { me: 
             ))}
           </div>
         </section>
+        <AutoRemind me={me} />
         {shopOpen && <div className="md:hidden"><button disabled={busy} onClick={onClose} className="btn-line"><Icon n="power" />{tr('Dukaan band karo', 'Close shop')}</button></div>}
       </div>
       <VoiceLock lang={lang} />
     </div>
+  )
+}
+
+function AutoRemind({ me }: { me: Shop | null }) {
+  const tr = useT()
+  const [on, setOn] = useState(!!me?.auto_remind)
+  const [msg, setMsg] = useState('')
+  const [busy, setBusy] = useState(false)
+  useEffect(() => setOn(!!me?.auto_remind), [me])
+  const toggle = async () => { try { setOn((await api.setAutoRemind(!on)).auto_remind) } catch (e) { setMsg((e as Error).message) } }
+  const run = async () => { setBusy(true); setMsg(''); try { setMsg((await api.runAutoRemind()).say) } catch (e) { setMsg((e as Error).message) } setBusy(false) }
+  return (
+    <section className="card flex flex-col gap-3 p-4 md:p-6">
+      <div className="flex items-start justify-between gap-3">
+        <div><h2 className="font-display text-[19px] font-semibold text-navy">{tr('Apne aap yaad dilao', 'Auto reminders')}</h2>
+          <p className="text-[15px] text-muted">{tr('₹1,000 se zyada baaki ho to BolKhata grahak ko roz 11 baje tak call aur WhatsApp karegi (har grahak ko 3 din mein ek baar).', 'Customers owing over ₹1,000 get a call and a WhatsApp at 11 AM (each customer at most once every 3 days).')}</p></div>
+        <button role="switch" aria-checked={on} onClick={toggle} className={`relative h-8 w-14 flex-none rounded-full transition-colors ${on ? 'bg-got' : 'bg-line'}`}>
+          <span className={`absolute top-1 size-6 rounded-full bg-white shadow transition-all ${on ? 'left-7' : 'left-1'}`} /></button>
+      </div>
+      <button disabled={busy} onClick={run} className="btn-line self-start">{busy ? tr('Bhej rahi hoon…', 'Sending…') : tr('Abhi chalao', 'Run now')}</button>
+      {msg && <p role="status" className="rounded-xl bg-mist p-3 text-navy">{msg}</p>}
+    </section>
   )
 }
 

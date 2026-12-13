@@ -10,7 +10,7 @@ export type Preview = {
 }
 
 export type Reminder = { channel: 'whatsapp' | 'call'; amount: number; created_at: string }
-export type Shop = { id: number; name: string; owner: string | null; phone: string }
+export type Shop = { id: number; name: string; owner: string | null; phone: string; auto_remind: boolean }
 const TOKEN = 'bk_token'
 export const auth = {
   token: () => { try { return localStorage.getItem(TOKEN) } catch { return null } },
@@ -46,6 +46,8 @@ export const api = {
     call<{ customer: Customer; say: string; receipt_link: string }>('/transactions', b),
   alias: (heard: string, customer_id: number) => call('/aliases', { heard, customer_id }),
   remindSend: (id: number, channel: 'whatsapp' | 'call') => call<{ sent: boolean; say: string; link?: string }>(`/customers/${id}/remind`, { channel }),
+  setAutoRemind: (on: boolean) => call<Shop>('/shop/auto-remind', { auto_remind: on }),
+  runAutoRemind: () => call<{ call: number; whatsapp: number; say: string }>('/remind/auto', {}),
   remindAll: (channel: 'whatsapp' | 'call') => call<{ sent: number; say: string }>('/remind/all', { channel }),
   remind: (id: number) => call<{ link: string }>(`/customers/${id}/remind`),
   yesno: (text: string) => call<{ answer: 'yes' | 'no' | null }>('/yesno', { text }),

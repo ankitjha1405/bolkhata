@@ -96,7 +96,7 @@ def init():
         """)
         # columns added after launch; rows from before login stay hidden (shop_id NULL)
         added = [(t, "shop_id", "INTEGER REFERENCES shops(id)") for t in ("customers", "shop_days")]
-        added += [("customers", "title", "TEXT"), ("customers", "relation", "TEXT"), ("shops", "email", "TEXT")]
+        added += [("customers", "title", "TEXT"), ("customers", "relation", "TEXT"), ("shops", "email", "TEXT"), ("shops", "auto_remind", "INTEGER NOT NULL DEFAULT 0")]
         for t, col, typ in added:
             if PG_URL:
                 c.execute(f"ALTER TABLE {t} ADD COLUMN IF NOT EXISTS {col} {typ}")
@@ -198,7 +198,7 @@ class LoginIn(BaseModel):
 
 
 def _shop_out(r):
-    return {"id": r["id"], "name": r["name"], "owner": r["owner"], "phone": r["phone"]}
+    return {"id": r["id"], "name": r["name"], "owner": r["owner"], "phone": r["phone"], "auto_remind": bool(r["auto_remind"])}
 
 
 # ---- email OTP: verify the email once, at signup ----
@@ -741,14 +741,14 @@ def _call_twiml(cust, shop):
     return f"<Response>{say}<Pause length=\"1\"/>{say}</Response>"
 
 
-def _send_reminder(c, sid, cust, channel):
+def _send_reminder(c, sid, cust, channel, gap_h=REMIND_GAP_H):
     """-> dict for the app: sent, or why not (no phone, nothing due, too soon, Twilio off -> link)."""
     if cust["balance"] <= 0:
         return {"sent": False, "say": T(f"{cust['name']} ka koi udhaar baaki nahi hai.", f"{cust['name']} has nothing due.")}
     to = _e164(cust.get("phone"))
     if not to:
         return {"sent": False, "say": T(f"{cust['name']} ka mobile number nahi hai. Khata kholkar number jodiye.", f"No mobile number for {cust['name']}. Add it in their account.")}
-    since = (datetime.now(timezone.utc) - timedelta(hours=REMIND_GAP_H)).isoformat(timespec="seconds")
+    since = (datetime.now(timezone.utc) - timedelta(hours=gap_h)).isoformat(timespec="seconds")
     if c.execute("SELECT 1 FROM reminders WHERE customer_id=? AND channel=? AND created_at>=?", (cust["id"], channel, since)).fetchone():
         return {"sent": False, "say": T(f"{cust['name']} ko aaj pehle hi yaad dilaya ja chuka hai.", f"{cust['name']} was already reminded today.")}
     shop = c.execute("SELECT name FROM shops WHERE id=?", (sid,)).fetchone()["name"]
@@ -790,6 +790,56 @@ def remind_all(body: RemindIn, sid: int = Depends(auth)):
         return {"sent": 0, "say": T("Auto-bhejna abhi chalu nahi hai.", "Auto-send isn't set up.")}
     return {"sent": sent, "say": T(f"{sent} grahakon ko yaad dila diya. {len(due) - sent} chhoot gaye (number nahi, ya aaj pehle hi bheja).",
                                     f"Reminded {sent} customers. {len(due) - sent} skipped (no number, or already reminded today).")}
+
+
+# ---- automatic reminders: big dues get the fixed WhatsApp + call, at most every AUTO_EVERY_DAYS ----
+AUTO_MIN = float(os.getenv("AUTO_REMIND_MIN", "1000"))
+AUTO_EVERY_DAYS = int(os.getenv("AUTO_REMIND_EVERY_DAYS", "3"))
+
+
+def _auto_run(c, sid):
+    """Remind every customer owing >= AUTO_MIN on both channels; one failing send never stops the rest."""
+    done = {"whatsapp": 0, "call": 0}
+    for cust in customers(c, sid):
+        if cust["balance"] < AUTO_MIN or not _e164(cust.get("phone")):
+            continue
+        for ch in done:
+            try:
+                done[ch] += _send_reminder(c, sid, cust, ch, gap_h=AUTO_EVERY_DAYS * 24)["sent"]
+            except HTTPException as ex:
+                print(f"auto remind shop {sid} customer {cust['id']} {ch}:", ex.detail)
+    return done
+
+
+class AutoIn(BaseModel):
+    auto_remind: bool
+
+
+@app.post("/api/shop/auto-remind")
+def set_auto(body: AutoIn, sid: int = Depends(auth)):
+    with db() as c:
+        c.execute("UPDATE shops SET auto_remind=? WHERE id=?", (int(body.auto_remind), sid))
+        return _shop_out(c.execute("SELECT * FROM shops WHERE id=?", (sid,)).fetchone())
+
+
+@app.post("/api/remind/auto")
+def run_auto_now(sid: int = Depends(auth)):
+    """'Abhi chalao': run this shop's automatic reminders now (same rules as the daily run)."""
+    with db() as c:
+        d = _auto_run(c, sid)
+    return d | {"say": T(f"{_fmt(AUTO_MIN)} se zyada baaki wale grahakon ko: {d['call']} call, {d['whatsapp']} WhatsApp bheje.",
+                         f"Customers owing over {_fmt(AUTO_MIN)}: {d['call']} calls, {d['whatsapp']} WhatsApps sent.")}
+
+
+@app.get("/api/cron/reminders")
+def cron_reminders(authorization: str | None = Header(None)):
+    """Daily run (Vercel Cron, 11:00 IST) for every shop that turned auto reminders on. Vercel sends 'Bearer <CRON_SECRET>'."""
+    secret = os.getenv("CRON_SECRET")
+    if not secret or not hmac.compare_digest(authorization or "", f"Bearer {secret}"):
+        raise HTTPException(401, "no")
+    with db() as c:
+        shops = [r["id"] for r in c.execute("SELECT id FROM shops WHERE auto_remind=1")]
+        return {str(s): _auto_run(c, s) for s in shops}
 
 
 def _outstanding(cs):
