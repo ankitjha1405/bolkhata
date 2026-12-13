@@ -84,8 +84,6 @@ def init():
           aliases TEXT, unit TEXT NOT NULL DEFAULT 'pc', price REAL NOT NULL CHECK(price >= 0), stock REAL NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS sales(id INTEGER PRIMARY KEY, shop_id INTEGER NOT NULL REFERENCES shops(id), customer_id INTEGER REFERENCES customers(id),
           mode TEXT NOT NULL CHECK(mode IN ('cash','credit')), total REAL NOT NULL, items TEXT NOT NULL, created_at TEXT NOT NULL, request_id TEXT UNIQUE);
-        CREATE TABLE IF NOT EXISTS expenses(id INTEGER PRIMARY KEY, shop_id INTEGER NOT NULL REFERENCES shops(id), label TEXT NOT NULL,
-          category TEXT NOT NULL, amount REAL NOT NULL CHECK(amount > 0), created_at TEXT NOT NULL, request_id TEXT UNIQUE);
         CREATE TABLE IF NOT EXISTS app_secret(id INTEGER PRIMARY KEY, value TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS customers(id INTEGER PRIMARY KEY, name TEXT NOT NULL, phone TEXT,
           opening_balance REAL NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
@@ -94,14 +92,12 @@ def init():
           description TEXT, created_at TEXT NOT NULL, request_id TEXT UNIQUE);
         CREATE TABLE IF NOT EXISTS shop_days(id INTEGER PRIMARY KEY, opened_at TEXT NOT NULL, closed_at TEXT,
           open_outstanding REAL NOT NULL, close_outstanding REAL);
-        CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('todo','missed')), text TEXT NOT NULL,
-          customer_id INTEGER REFERENCES customers(id), item TEXT, due TEXT, done INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS shop_aliases(shop_id INTEGER NOT NULL, heard TEXT NOT NULL, customer_id INTEGER NOT NULL REFERENCES customers(id),
           PRIMARY KEY(shop_id, heard));
         """)
         # columns added after launch; rows from before login stay hidden (shop_id NULL)
-        added = [(t, "shop_id", "INTEGER REFERENCES shops(id)") for t in ("customers", "shop_days", "notes")]
-        added += [("customers", "title", "TEXT"), ("customers", "relation", "TEXT"), ("shops", "email", "TEXT"), ("shops", "shop_type", "TEXT"), ("shops", "staff", "TEXT"), ("shops", "daily_customers", "TEXT")]
+        added = [(t, "shop_id", "INTEGER REFERENCES shops(id)") for t in ("customers", "shop_days")]
+        added += [("customers", "title", "TEXT"), ("customers", "relation", "TEXT"), ("shops", "email", "TEXT"), ("shops", "shop_type", "TEXT")]
         for t, col, typ in added:
             if PG_URL:
                 c.execute(f"ALTER TABLE {t} ADD COLUMN IF NOT EXISTS {col} {typ}")
@@ -195,8 +191,6 @@ class SignupIn(BaseModel):
     email: str = Field(max_length=120)
     otp: str = Field(max_length=6)
     shop_type: str | None = Field(None, pattern="^(" + "|".join(K.TYPES) + ")$")
-    staff: str | None = Field(None, pattern=r"^(1|2|3-5|6\+)$")  # people who will use the app
-    daily_customers: str | None = Field(None, pattern=r"^(<20|20-50|50-100|100\+)$")
     demo: bool = False  # fill with sample customers to try the app
 
 
@@ -207,7 +201,7 @@ class LoginIn(BaseModel):
 
 def _shop_out(r):
     return {"id": r["id"], "name": r["name"], "owner": r["owner"], "phone": r["phone"],
-            "shop_type": r["shop_type"], "staff": r["staff"], "daily_customers": r["daily_customers"]}
+            "shop_type": r["shop_type"]}
 
 
 # ---- email OTP: verify the email once, at signup ----
@@ -291,9 +285,8 @@ def signup(body: SignupIn):
     if tries:  # raised after the with-block so the try count is committed
         raise HTTPException(400, T("OTP galat hai.", "Wrong code."))
     with db() as c:
-        sid = c.execute("INSERT INTO shops(name,owner,phone,pin_hash,created_at,email,shop_type,staff,daily_customers) VALUES(?,?,?,?,?,?,?,?,?) RETURNING id",
-                        (body.shop_name.strip(), (body.owner or "").strip() or None, phone, _hash_pin(body.pin), now(), email,
-                         body.shop_type, body.staff, body.daily_customers)).fetchone()[0]
+        sid = c.execute("INSERT INTO shops(name,owner,phone,pin_hash,created_at,email,shop_type) VALUES(?,?,?,?,?,?,?) RETURNING id",
+                        (body.shop_name.strip(), (body.owner or "").strip() or None, phone, _hash_pin(body.pin), now(), email, body.shop_type)).fetchone()[0]
         if body.demo:
             seed(c, sid)
         shop = c.execute("SELECT * FROM shops WHERE id=?", (sid,)).fetchone()
@@ -341,8 +334,7 @@ def dashboard(sid: int = Depends(auth)):
         cs = customers(c, sid)
         s = lambda typ: c.execute(f"SELECT COALESCE(SUM(amount),0) FROM transactions WHERE type=? AND created_at>=? AND {MINE}", (typ, today, sid)).fetchone()[0]
         cash = c.execute("SELECT COALESCE(SUM(total),0) FROM sales WHERE shop_id=? AND mode='cash' AND created_at>=?", (sid, today)).fetchone()[0]
-        spent = c.execute("SELECT COALESCE(SUM(amount),0) FROM expenses WHERE shop_id=? AND created_at>=?", (sid, today)).fetchone()[0]
-        return {"today_credit": s("CREDIT"), "today_payments": s("PAYMENT"), "today_cash_sales": cash, "today_expenses": spent,
+        return {"today_credit": s("CREDIT"), "today_payments": s("PAYMENT"), "today_cash_sales": cash,
                 "total_outstanding": sum(max(x["balance"], 0) for x in cs), "customer_count": len(cs),
                 "recent": tx_rows(c, sid, limit=8)}
 
@@ -398,65 +390,12 @@ def get_customer(cid: int, sid: int = Depends(auth)):
         return cs[0] | {"transactions": tx_rows(c, sid, "AND t.customer_id=?", (cid,), 500)}
 
 
-def _small_talk(c, sid, d, cs):
-    """Change to return, expenses, and 'X cash, Y udhaar' splits, before the khata flow."""
-    t = d["normalized"]
-    if (ch := P.change_due(t)):
-        paid, bill, back = ch
-        return {"status": "answer", "say": T(f"Bill {_fmt(bill)}, diye {_fmt(paid)}. {_fmt(back)} rupaye wapas dijiye." if back else "Poore paise mil gaye, kuch wapas nahi dena.",
-                                             f"Bill {_fmt(bill)}, paid {_fmt(paid)}. Give back {_fmt(back)} rupees." if back else "Exact amount, nothing to give back.")}
-    if P._has(t, P.EXPENSE_QUERY):
-        return {"status": "answer", "say": _expense_report(c, sid)}
-    if (ex := P.expenses(t)):
-        tot = sum(e["amount"] for e in ex)
-        return {"status": "expense", "expenses": ex, "amount": tot,
-                "say": T(f"{len(ex)} kharche, kul {_fmt(tot)} rupaye: ", f"{len(ex)} expenses, total {_fmt(tot)} rupees: ") + ", ".join(f"{e['label']} {_fmt(e['amount'])}" for e in ex) + T(". Likh doon?", ". Save them?")}
-    if (sp := P.split_pay(t)):
+def _split(d):
+    """'1500 ka saman, 500 cash baaki udhaar': the udhaar part goes through the normal confirm flow; save() records the cash part as a sale."""
+    if (sp := P.split_pay(d["normalized"])):
         cash, credit, total = sp
-        d.update(intent="CREDIT", amount=credit, items=T(f"{_fmt(total)} ka bill: {_fmt(cash)} cash, {_fmt(credit)} udhaar", f"{_fmt(total)} bill: {_fmt(cash)} cash, {_fmt(credit)} credit"))
-        d["cash_part"] = cash  # the confirm flow below handles who / new customer; save() records the cash part as a sale
-    return None
-
-
-def _expense_report(c, sid):
-    rows = c.execute("SELECT category, SUM(amount) AS s FROM expenses WHERE shop_id=? AND created_at>=? GROUP BY category ORDER BY s DESC",
-                     (sid, _day_start())).fetchall()
-    if not rows:
-        return T("Aaj koi kharcha nahi likha gaya.", "No expenses recorded today.")
-    tot = sum(r["s"] for r in rows)
-    return T(f"Aaj ka kharcha {_fmt(tot)} rupaye: ", f"Today's expenses {_fmt(tot)} rupees: ") + ", ".join(f"{r['category']} {_fmt(r['s'])}" for r in rows) + "."
-
-
-def _day_start():
-    ist = timezone(timedelta(hours=5, minutes=30))
-    return datetime.now(ist).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc).isoformat(timespec="seconds")
-
-
-class ExpenseLine(BaseModel):
-    label: str = Field(min_length=1, max_length=60)
-    amount: float = Field(gt=0, le=1_000_000)
-    category: str = Field("aur", max_length=30)
-
-
-class ExpensesIn(BaseModel):
-    items: list[ExpenseLine] = Field(min_length=1, max_length=30)
-    request_id: str = Field(default_factory=lambda: uuid.uuid4().hex, max_length=64)
-
-
-@app.post("/api/expenses", status_code=201)
-def save_expenses(body: ExpensesIn, sid: int = Depends(auth)):
-    with db() as c:
-        if not c.execute("SELECT 1 FROM expenses WHERE request_id=? AND shop_id=?", (body.request_id + "-0", sid)).fetchone():
-            for i, e in enumerate(body.items):
-                c.execute("INSERT INTO expenses(shop_id,label,category,amount,created_at,request_id) VALUES(?,?,?,?,?,?)",
-                          (sid, e.label.strip(), e.category, e.amount, now(), f"{body.request_id}-{i}"))
-        return {"say": T("Ho gaya! ", "Done! ") + _expense_report(c, sid)}
-
-
-@app.get("/api/expenses")
-def list_expenses(sid: int = Depends(auth)):
-    with db() as c:
-        return [dict(r) for r in c.execute("SELECT * FROM expenses WHERE shop_id=? ORDER BY created_at DESC, id DESC LIMIT 200", (sid,))]
+        d.update(intent="CREDIT", amount=credit, cash_part=cash,
+                 items=T(f"{_fmt(total)} ka bill: {_fmt(cash)} cash, {_fmt(credit)} udhaar", f"{_fmt(total)} bill: {_fmt(cash)} cash, {_fmt(credit)} credit"))
 
 
 class PreviewIn(BaseModel):
@@ -464,7 +403,6 @@ class PreviewIn(BaseModel):
     customer_id: int | None = None  # set when the user already picked from a list
     alternatives: list[str] = Field(default_factory=list, max_length=5)  # other speech-to-text guesses, best first
     last_customer_id: int | None = None  # who we were just talking about, for "uske / usko"
-    item: str | None = Field(None, max_length=80)  # answer to "Kaunsa product nahi tha?"
 
 
 def _fmt(n):
@@ -532,15 +470,11 @@ def preview(body: PreviewIn, sid: int = Depends(auth)):
         text = P.best_guess([body.text, *[a[:500] for a in body.alternatives]], cs)
         rest, desc = P.describe(text) if not body.customer_id else (text, None)
         d = P.detect(rest) | {"heard": text}
-        if not body.customer_id and (x := _small_talk(c, sid, d, cs)):
-            return d | x
+        if not body.customer_id:
+            _split(d)
         if not body.customer_id and (b := _bill_route(c, sid, text, d, cs)):
             return d | b
-        if desc and d["intent"] in ("NOTE", "MISSED"):  # a note about "woh uncle" is fine without knowing who
-            found = _described(c, sid, desc, cs)
-            if len(found) == 1:
-                body.customer_id = found[0]["id"]
-        elif desc:  # "jiska 500 baaki hai" / "kal jo aaye the": find who from the ledger
+        if desc:  # "jiska 500 baaki hai" / "kal jo aaye the": find who from the ledger
             found = _described(c, sid, desc, cs)
             if not found:
                 return d | {"status": "unknown_customer", "say": T("Aisa koi grahak nahi mila. Naam bataiye.", "No such customer found. Tell me the name.")}
@@ -557,16 +491,6 @@ def preview(body: PreviewIn, sid: int = Depends(auth)):
             d["name"] = d["name"] or (matches[0]["name"] if matches else None)
         else:
             matches = _match(c, sid, d["name"], cs)
-        if d["intent"] == "NOTE" and not (P.has_note_words(text) or P.due_in_days(text) is not None or matches):
-            d["intent"] = "UNKNOWN"  # "chai order karna hai": a 'karna hai' with no time, no customer, no 'yaad' is not a shop reminder
-        if d["intent"] in ("NOTE", "MISSED"):
-            return _save_note(c, sid, d, text, matches, body.item)
-        if d["intent"] == "QUERY_MISSED":
-            return d | {"status": "answer", "say": _missed_report(c, sid)}
-        if d["intent"] == "FORGOT":
-            items = _forgot(c, sid, cs)
-            say = T(f"Haan! {_join(items)}.", f"Yes! {_join(items)}.") if items else T("Nahi, abhi kuch pending nahi hai.", "No, nothing is pending right now.")
-            return d | {"status": "answer", "items": None, "todo": items, "say": say}
         if d["intent"] in ("OPEN_SHOP", "CLOSE_SHOP"):
             return d | {"status": "shop", "action": "open" if d["intent"] == "OPEN_SHOP" else "close", "say": ""}
         if d["intent"] == "QUERY_TODAY":
@@ -792,7 +716,7 @@ class BillIn(BaseModel):
 def _bill_route(c, sid, text, d, cs):
     """From the main voice flow: items from the shop's list spoken without a rupee amount -> open a bill (or answer stock)."""
     inv = _items(c, sid)
-    if not inv or d["intent"] in ("PAYMENT", "NOTE", "MISSED", "QUERY_ITEMS", "REMIND", "OPEN_SHOP", "CLOSE_SHOP", "FORGOT", "QUERY_MISSED", "QUERY_TODAY"):
+    if not inv or d["intent"] in ("PAYMENT", "QUERY_ITEMS", "REMIND", "OPEN_SHOP", "CLOSE_SHOP", "QUERY_TODAY"):
         return None
     found, rest = P.find_items(d["normalized"], inv)
     if not found or P.parse_amount(" ".join(rest)) is not None:  # "2 kilo cheeni 140": the shop said the price, keep the plain udhaar flow
@@ -874,67 +798,6 @@ def _bill(c, sid, body: BillIn):
                       if cust["balance"] >= 0 else T(f"Ho gaya! Advance se kata, {cust['name']} ka {_fmt(-cust['balance'])} rupaye advance bacha hai.", f"Done! Taken from the advance; {cust['name']} still has {_fmt(-cust['balance'])} rupees in advance.")}
     back = T(f" {_fmt(paid - total)} rupaye wapas dijiye.", f" Give back {_fmt(paid - total)} rupees.") if paid and paid > total else ""
     return out | {"status": "bill_saved", "say": T(f"Ho gaya! {_fmt(total)} rupaye cash.{back} Stock update kar diya.", f"Done! {_fmt(total)} rupees cash.{back} Stock updated.")}
-
-
-# ---- Paper-to-Promise: photo of a paper note -> one Hinglish sentence -> the normal voice flow ----
-SCAN_PROMPT = """This is a photo of a handwritten or printed note from a small Indian kirana shop (Hindi, Hinglish or English).
-Rewrite what it says as ONE short sentence in Roman-script Hinglish, the way the shopkeeper would say it out loud to a ledger app.
-Examples: "Ramesh ko kal 2 packet doodh dena hai, yaad dilana" / "Suresh ko 450 rupaye udhaar" / "Mohan ne 200 wapas diye" / "chai 30, auto 80 kharcha".
-Keep names, numbers, items and dates exactly. Reply with only that sentence. If the photo has no readable shop note, reply exactly: NONE"""
-
-
-class ScanIn(BaseModel):
-    image: str = Field(max_length=6_000_000)  # base64 JPEG, already shrunk in the browser
-    media_type: str = Field("image/jpeg", pattern="^image/(jpeg|png|webp)$")
-
-
-@app.post("/api/scan")
-def scan(body: ScanIn, sid: int = Depends(auth)):
-    """Read a photographed note with Claude. Login required (paid key). 503 = no ANTHROPIC_API_KEY."""
-    if not os.getenv("ANTHROPIC_API_KEY"):
-        if os.getenv("SCAN_VIA_CLAUDE_CLI") == "1":
-            return {"text": _scan_cli(body)}
-        raise HTTPException(503, T("Photo padhna abhi chalu nahi hai.", "Reading photos is not set up yet."))
-    import anthropic
-    try:
-        r = anthropic.Anthropic(timeout=40, max_retries=1).beta.messages.create(
-            model="claude-opus-5-5", max_tokens=16000, output_config={"effort": "low"},
-            betas=["server-side-fallback-2026-07-01"], fallbacks="default",  # on a refusal, the API retries on a fallback model
-            messages=[{"role": "user", "content": [
-                {"type": "image", "source": {"type": "base64", "media_type": body.media_type, "data": body.image}},
-                {"type": "text", "text": SCAN_PROMPT}]}])
-    except anthropic.BadRequestError:
-        raise HTTPException(422, T("Photo theek se nahi khuli. Dobara khinchiye.", "Couldn't open that photo. Please take it again."))
-    except (anthropic.RateLimitError, anthropic.APIStatusError, anthropic.APIConnectionError) as ex:
-        print("scan failed:", ex)
-        raise HTTPException(502, T("Photo abhi padh nahi paayi. Thodi der baad try karein.", "Couldn't read the photo right now. Try again shortly."))
-    text = "" if r.stop_reason == "refusal" else " ".join(b.text for b in r.content if b.type == "text").strip().strip('"')
-    if not text or text == "NONE":
-        raise HTTPException(422, T("Photo mein koi note samajh nahi aaya. Saaf photo lijiye.", "No note found in the photo. Take a clearer photo."))
-    return {"text": text[:500]}
-
-
-def _scan_cli(body):
-    """shortcut: local demo only (scripts/demo.sh) - reads the photo with the Claude Code CLI on this Mac (its own login, no API key).
-    Only the Read tool is allowed. Use ANTHROPIC_API_KEY for a real deployment."""
-    import subprocess, tempfile
-    with tempfile.TemporaryDirectory() as d:
-        path = os.path.join(d, "note." + body.media_type.split("/")[1])
-        with open(path, "wb") as f:
-            f.write(base64.b64decode(body.image))
-        env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE_CODE") and k != "CLAUDECODE"}
-        try:
-            out = subprocess.run(["claude", "-p", f"Read the image file {path}. {SCAN_PROMPT}", "--allowedTools", "Read", "--add-dir", d,
-                                  "--disallowedTools", "Bash,Edit,Write,WebFetch,WebSearch"],
-                                 capture_output=True, text=True, timeout=120, env=env, cwd=d)
-        except (OSError, subprocess.TimeoutExpired) as ex:
-            print("claude cli scan failed:", ex)
-            raise HTTPException(502, T("Photo abhi padh nahi paayi. Dobara try karein.", "Couldn't read the photo. Try again."))
-    text = out.stdout.strip().strip('"').splitlines()[-1].strip().strip('"') if out.stdout.strip() else ""
-    if out.returncode or not text or text == "NONE":
-        print("claude cli scan:", out.returncode, out.stderr[-300:])
-        raise HTTPException(422, T("Photo mein koi note samajh nahi aaya. Saaf photo lijiye.", "No note found in the photo. Take a clearer photo."))
-    return text[:500]
 
 
 class TtsIn(BaseModel):
@@ -1082,9 +945,6 @@ def shop_open(sid: int = Depends(auth)):
             say += T(f" Kal band karte waqt {_fmt(last['close_outstanding'])} tha.", f" At last close it was {_fmt(last['close_outstanding'])}.")
         if (top := _top_dues(cs)):
             say += T(f" Aaj inse vasooli kar sakte hain: {top}.", f" You can collect from these today: {top}.")
-        due = c.execute("SELECT COUNT(*) FROM notes WHERE shop_id=? AND done=0 AND (due IS NULL OR due<=?)", (sid, _today_ist().isoformat())).fetchone()[0]
-        if due:
-            say += T(f" Aaj ke {due} kaam bhi yaad dilane hain; poochiye 'aaj kya yaad dilana hai'.", f" You also have {due} reminders today; ask 'what am I forgetting'.")
         return {"open": True, "outstanding": out, "top": top, "say": say}
 
 
@@ -1131,111 +991,6 @@ def _described(c, sid, desc, cs):
     return [x for x in cs if x["id"] in ids]
 
 
-def _due_date(text):
-    d = P.due_in_days(text)
-    if d is None:
-        return None
-    today = _today_ist()
-    if isinstance(d, str):  # weekday name
-        d = (P.WEEKDAYS[d] - today.weekday()) % 7 or 7
-    return (today + timedelta(days=d)).isoformat()
-
-
-def _when(due):
-    if not due:
-        return ""
-    n = (datetime.fromisoformat(due).date() - _today_ist()).days
-    wd = datetime.fromisoformat(due).strftime('%A')
-    if LANG.get() == "en":
-        return {0: " today", 1: " tomorrow", 2: " day after tomorrow"}.get(n, f" on {wd}" if 0 < n < 7 else f" on {due}")
-    return {0: " aaj", 1: " kal", 2: " parso"}.get(n, f" {wd} ko" if 0 < n < 7 else f" {due} ko")
-
-
-_MONEY_NOTE = ("paise", "paisa", "payment", "udhar", "rupaye", "baki", "hisab", "vasuli", "tagada")
-
-
-def _save_note(c, sid, d, text, matches, item=None):
-    """Reminders and missed sales are saved straight away (no money moves, so no confirm step)."""
-    cust = matches[0] if matches and matches[0].get("score", 1) >= 0.85 else None
-    due = _due_date(text)
-    when = _when(due).strip()
-    if d["intent"] == "MISSED":
-        item = (P.normalize(item) if item else None) or P.missed_item(text, d["name"])
-        if not item:
-            return d | {"status": "missing_item", "customer": cust, "say": T("Kaunsa product nahi tha? Main yaad rakh sakti hoon.", "Which product was out of stock? I'll remember it.")}
-        c.execute("INSERT INTO notes(kind,text,customer_id,item,due,created_at,shop_id) VALUES('missed',?,?,?,?,?,?)",
-                  (text, cust and cust["id"], item, due, now(), sid))
-        say = T(f"Theek hai, {item.title()} ka ek missed-demand note jod diya.", f"Okay, added a missed-demand note for {item.title()}.")
-        return d | {"status": "noted", "customer": cust, "say": say + (T(f" {when.capitalize()} yaad dila dungi.", f" I'll remind you {when}.") if due else "")}
-    c.execute("INSERT INTO notes(kind,text,customer_id,due,created_at,shop_id) VALUES('todo',?,?,?,?,?)", (text, cust and cust["id"], due, now(), sid))
-    later = T(f"{when.capitalize()} reminder de dungi.", f"I'll remind you {when}.") if due else T("Yaad rakh liya, poochne par bata dungi.", "Noted, I'll tell you when you ask.")
-    if cust and cust["balance"] > 0 and any(w in d["normalized"] for w in _MONEY_NOTE):
-        return d | {"status": "noted", "customer": cust, "say": T(f"Theek hai. {cust['name'].split()[0]} ka ₹{_fmt(cust['balance'])} pending hai. {later}", f"Okay. {cust['name'].split()[0]} has ₹{_fmt(cust['balance'])} pending. {later}")}
-    return d | {"status": "noted", "customer": cust, "say": T(f"Theek hai. {later}", f"Okay. {later}")}
-
-
-def _missed_report(c, sid):
-    since = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat(timespec="seconds")
-    rows = c.execute("SELECT item, customer_id FROM notes WHERE shop_id=? AND kind='missed' AND created_at>=?", (sid, since)).fetchall()
-    if not rows:
-        return T("Is hafte koi maal ki kami note nahi hui.", "No out-of-stock items noted this week.")
-    counts = {}
-    for r in rows:
-        counts[r["item"] or "kuch aur"] = counts.get(r["item"] or "kuch aur", 0) + 1
-    top = ", ".join(T(f"{k} {v} baar", f"{k} {v} times") for k, v in sorted(counts.items(), key=lambda kv: -kv[1])[:5])
-    return T(f"Is hafte {len(rows)} baar grahakon ne aisa maal maanga jo nahi tha: {top}. Yeh stock mangwa lijiye.", f"This week customers asked {len(rows)} times for items you didn't have: {top}. Restock these.")
-
-
-def _forgot(c, sid, cs):
-    """What the shopkeeper should remember now: reminders due up to tomorrow, unmet demand, risky dues. Phrases, best first."""
-    today = _today_ist()
-    upto = (today + timedelta(days=1)).isoformat()
-    out, missed = [], {}
-    for r in c.execute("SELECT n.*, cu.name AS cname FROM notes n LEFT JOIN customers cu ON cu.id=n.customer_id "
-                       "WHERE n.shop_id=? AND n.done=0 AND (n.due IS NULL OR n.due<=?) ORDER BY n.due IS NULL, n.due, n.id LIMIT 12", (sid, upto)):
-        tag = "" if not r["due"] else T(" (der ho gayi)", " (overdue)") if r["due"] < today.isoformat() else T(" (kal)", " (tomorrow)") if r["due"] > today.isoformat() else ""
-        if r["kind"] == "missed":
-            missed.setdefault((r["item"] or "kuch").title(), []).append(r["cname"])
-            continue
-        cust = next((x for x in cs if x["id"] == r["customer_id"]), None)
-        if cust and cust["balance"] > 0 and any(w in P.normalize(r["text"]) for w in _MONEY_NOTE):
-            out.append(T(f"{cust['name'].split()[0]} ka ₹{_fmt(cust['balance'])} payment{tag}", f"{cust['name'].split()[0]}'s ₹{_fmt(cust['balance'])} payment{tag}"))
-        else:
-            out.append(f"{r['text'].strip().rstrip('.?')}{tag}")
-    for item, who in missed.items():
-        named = [w for w in who if w]
-        if len(who) == 1:
-            out.append(T(f"{named[0] if named else 'ek grahak'} ne {item} maanga tha jo nahi tha", f"{named[0] if named else 'A customer'} asked for {item}, which was out of stock"))
-        else:
-            out.append(T(f"{len(who)} grahakon ne {item} maanga jo nahi tha", f"{len(who)} customers asked for {item}, which was out of stock"))
-    since = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat(timespec="seconds")
-    for x in sorted(cs, key=lambda x: -x["balance"]):
-        if len(out) >= 6:
-            break
-        if x["balance"] >= 1000 and not c.execute("SELECT 1 FROM transactions WHERE customer_id=? AND type='PAYMENT' AND created_at>=?", (x["id"], since)).fetchone():
-            out.append(T(f"{x['name'].split()[0]} ka ₹{_fmt(x['balance'])} 30 din se baaki", f"{x['name'].split()[0]}'s ₹{_fmt(x['balance'])} due for 30 days"))
-    return out
-
-
-def _join(xs):
-    return xs[0] if len(xs) == 1 else ", ".join(xs[:-1]) + ", aur " + xs[-1]
-
-
-@app.get("/api/notes")
-def list_notes(sid: int = Depends(auth)):
-    with db() as c:
-        rows = c.execute("SELECT n.*, cu.name AS customer_name FROM notes n LEFT JOIN customers cu ON cu.id=n.customer_id "
-                         "WHERE n.shop_id=? ORDER BY n.done, n.due IS NULL, n.due, n.id DESC LIMIT 200", (sid,)).fetchall()
-        return {"notes": [dict(r) for r in rows], "missed_report": _missed_report(c, sid), "forgot": _forgot(c, sid, customers(c, sid))}
-
-
-@app.post("/api/notes/{nid}/done")
-def note_done(nid: int, sid: int = Depends(auth)):
-    with db() as c:
-        if not c.execute("SELECT 1 FROM notes WHERE id=? AND shop_id=?", (nid, sid)).fetchone():
-            raise HTTPException(404, T("Note nahi mila", "Note not found"))
-        c.execute("UPDATE notes SET done=1 WHERE id=? AND shop_id=?", (nid, sid))
-    return {"ok": True}
 
 
 if os.getenv("SERVE_FRONTEND"):  # local demo: the API also serves the built app, so one tunnel covers everything

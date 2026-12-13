@@ -1,9 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
-import { api, auth, rs, when, type Shop, type Customer, type Dashboard, type Note, type Preview, type Tx, type Item, type Bill, type Suggest } from './api'
+import { api, auth, rs, when, type Shop, type Customer, type Dashboard, type Preview, type Tx, type Item, type Bill, type Suggest } from './api'
 import { LANGS, canListen, stopSpeaking, lastAlternatives, lastUnclear, listen, speak, wake, type Lang, type Listener } from './voice'
 import * as VP from './voiceprint'
 
-type Page = 'talk' | 'overview' | 'customers' | 'stock' | 'transactions' | 'notes' | 'settings'
+type Page = 'talk' | 'overview' | 'customers' | 'stock' | 'transactions' | 'settings'
 type Phase = 'idle' | 'speaking' | 'listening' | 'waiting' | 'thinking'
 const SAMPLES_EN = [ // phrases the parser understands in English
   'Ramesh 250 credit',
@@ -48,7 +48,6 @@ const I: Record<string, string[]> = {
   customers: ['M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2', 'M9 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z', 'M22 21v-2a4 4 0 0 0-3-3.87', 'M16 3.13a4 4 0 0 1 0 7.75'],
   transactions: ['M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z', 'M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8', 'M12 17.5v-11'],
   stock: ['M21 8 12 3 3 8v8l9 5 9-5z', 'M3 8l9 5 9-5', 'M12 13v8'],
-  notes: ['M9 11l3 3 8-8', 'M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9'],
   settings: ['M12 3a5 5 0 1 0 0 10 5 5 0 0 0 0-10Z', 'M20 21a8 8 0 0 0-16 0'],
   power: ['M12 2v10', 'M18.4 6.6a9 9 0 1 1-12.77.04'],
   search: ['M11 3a8 8 0 1 0 0 16 8 8 0 0 0 0-16Z', 'm21 21-4.3-4.3'],
@@ -84,20 +83,10 @@ export default function App() {
 const SHOP_TYPES: [string, string, string][] = [['kirana', 'Kirana / General store', 'Kirana / General store'], ['sabzi', 'Sabzi aur phal', 'Vegetables & fruits'],
   ['dairy', 'Doodh, dairy aur bakery', 'Dairy & bakery'], ['stationery', 'Stationery', 'Stationery'], ['paan', 'Paan, chai aur snacks', 'Paan, tea & snacks'], ['other', 'Kuch aur', 'Something else']]
 
-/** Phone photos are several MB; send a 1400px JPEG (fits the server limit, still readable). */
-async function shrink(file: File): Promise<string> {
-  const img = await createImageBitmap(file)
-  const k = Math.min(1, 1400 / Math.max(img.width, img.height))
-  const cv = document.createElement('canvas')
-  cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k)
-  cv.getContext('2d')!.drawImage(img, 0, 0, cv.width, cv.height)
-  return cv.toDataURL('image/jpeg', 0.85).split(',')[1]
-}
-
 function Login({ done }: { done: (token: string, shop: Shop) => void }) {
   const tr = useT()
   const [mode, setMode] = useState<'login' | 'signup'>('login')
-  const [f, setF] = useState({ shop_name: '', owner: '', phone: '', pin: '', pin2: '', email: '', otp: '', demo: false, shop_type: '', staff: '', daily_customers: '' })
+  const [f, setF] = useState({ shop_name: '', owner: '', phone: '', pin: '', pin2: '', email: '', otp: '', demo: false, shop_type: '' })
   const [sent, setSent] = useState('') // email the OTP went to
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
@@ -112,7 +101,7 @@ function Login({ done }: { done: (token: string, shop: Shop) => void }) {
         setSent(f.email); setF({ ...f, otp: o.dev_code || '' })
       } else {
         const r = mode === 'login' ? await api.login(f.phone, f.pin)
-          : await api.signup({ shop_name: f.shop_name, owner: f.owner || undefined, phone: f.phone, pin: f.pin, email: f.email, otp: f.otp, demo: f.demo, shop_type: f.shop_type, staff: f.staff, daily_customers: f.daily_customers })
+          : await api.signup({ shop_name: f.shop_name, owner: f.owner || undefined, phone: f.phone, pin: f.pin, email: f.email, otp: f.otp, demo: f.demo, shop_type: f.shop_type })
         done(r.token, r.shop)
       }
     } catch (e) { setErr((e as Error).message) }
@@ -132,18 +121,6 @@ function Login({ done }: { done: (token: string, shop: Shop) => void }) {
               <option value="" disabled>{tr('Chuniye', 'Choose')}</option>
               {SHOP_TYPES.map(([id, h, e]) => <option key={id} value={id}>{tr(h, e)}</option>)}
             </select></label>
-          <div className="grid grid-cols-2 gap-3">
-            <label className="grid gap-1 text-sm text-muted">{tr('Kitne log app chalayenge?', 'People using the app')}
-              <select required className={cls} value={f.staff} onChange={set('staff')}>
-                <option value="" disabled>{tr('Chuniye', 'Choose')}</option>
-                {[['1', tr('Sirf main', 'Just me')], ['2', '2'], ['3-5', '3–5'], ['6+', '6+']].map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-              </select></label>
-            <label className="grid gap-1 text-sm text-muted">{tr('Roz kitne grahak?', 'Customers a day')}
-              <select required className={cls} value={f.daily_customers} onChange={set('daily_customers')}>
-                <option value="" disabled>{tr('Chuniye', 'Choose')}</option>
-                {['<20', '20-50', '50-100', '100+'].map((v) => <option key={v} value={v}>{v.replace('-', '–')}</option>)}
-              </select></label>
-          </div>
           <label className="grid gap-1 text-sm text-muted">{tr('Aapka naam (optional)', 'Your name (optional)')}<input maxLength={80} className={cls} value={f.owner} onChange={set('owner')} autoComplete="name" /></label>
         </>}
         <label className="grid gap-1 text-sm text-muted">{tr('Mobile number', 'Mobile number')}<input required inputMode="tel" autoComplete="tel" className={cls} placeholder="98765 43210" value={f.phone} onChange={set('phone')} /></label>
@@ -231,7 +208,7 @@ function Ledger({ shop: me, logout, lang, setLang, autoOpen }: { shop: Shop | nu
         <div className="flex-1 px-4 pb-44 pt-6 md:p-8 md:pb-32">
           {err && <div className="mb-4 rounded-xl border border-due bg-due-soft p-3 text-ink">{tr('Server se connect nahi ho paaya', 'Could not reach the server')}: {err}. <button className="font-semibold underline" onClick={() => { setErr(''); refresh() }}>{tr('Dobara try karo', 'Retry')}</button></div>}
           {page === 'talk' && <Assistant lang={lang} onSaved={refresh} openCustomer={openCust} shopOpen={shopOpen} setShopOpen={setShopOpen} startTick={closed ? 0 : talkTick} />}
-          {page === 'overview' && <div className="flex flex-col gap-8"><Overview dash={dash} seeAll={() => go('transactions')} onStart={talk} />{!(dash && !dash.customer_count) && <Notes tick={tick} onChange={refresh} onStart={talk} />}</div>}
+          {page === 'overview' && <div className="flex flex-col gap-8"><Overview dash={dash} seeAll={() => go('transactions')} onStart={talk} /></div>}
           {page === 'customers' && (openCustomer
             ? <CustomerDetail id={openCustomer} tick={tick} back={() => setOpenCustomer(null)} onStart={talk} onSaved={refresh} />
             : <Customers tick={tick} open={setOpenCustomer} onCreated={refresh} total={dash?.total_outstanding} onStart={talk} />)}
@@ -399,7 +376,6 @@ function Overview({ dash, seeAll, onStart }: { dash: Dashboard | null; seeAll: (
         <Stat label={tr('Kul baaki udhaar', 'Total due')} value={v(dash?.total_outstanding)} sub={tr('Grahakon se lena hai', 'To collect from customers')} kind="gold" />
         <Stat label={tr('Grahak', 'Customers')} value={dash ? String(dash.customer_count) : '…'} sub={tr('Khate mein', 'In your ledger')} kind="navy" />
         <Stat label={tr('Aaj cash bikri', 'Cash sales today')} value={v(dash?.today_cash_sales ?? 0)} sub={tr('Cash mein bika', 'Sold for cash')} kind="got" />
-        <Stat label={tr('Aaj ka kharcha', 'Expenses today')} value={v(dash?.today_expenses ?? 0)} sub={tr('Chai, auto, packing…', 'Tea, travel, packing…')} kind="due" />
       </div>
       <section>
         <SectionHead title={tr('Recent transactions', 'Recent transactions')} action={<button onClick={seeAll} className="h-10 font-display text-[15px] font-bold text-navy underline">{tr('Sab dekho', 'See all')}</button>} />
@@ -421,7 +397,6 @@ function Assistant({ lang, onSaved, openCustomer, shopOpen, setShopOpen, startTi
   const [saved, setSaved] = useState<Customer | null>(null)
   const [micOk, setMicOk] = useState(canListen)
   const [typed, setTyped] = useState('')
-  const [todo, setTodo] = useState<string[] | null>(null)
   const [link, setLink] = useState<{ href: string; label: string } | null>(null) // WhatsApp reminder / receipt
   const [handsFree, setHandsFree] = useState(store.get('handsFree') === '1')
   const [queue, setQueue] = useState<string[]>(() => { try { return JSON.parse(store.get('offlineQueue') || '[]') } catch { return [] } })
@@ -474,10 +449,10 @@ function Assistant({ lang, onSaved, openCustomer, shopOpen, setShopOpen, startTi
     return false
   }
 
-  const handle = async (text: string, id: number, customerId?: number, item?: string): Promise<void> => {
-    setHeard(text); setPhase('thinking'); setSaved(null); setLink(null); setTodo(null)
+  const handle = async (text: string, id: number, customerId?: number): Promise<void> => {
+    setHeard(text); setPhase('thinking'); setSaved(null); setLink(null)
     let p: Preview
-    try { p = await api.preview(text, customerId, lastAlternatives[0] === text ? lastAlternatives : [], lastCustomer.current, item) } catch (e) {
+    try { p = await api.preview(text, customerId, lastAlternatives[0] === text ? lastAlternatives : [], lastCustomer.current) } catch (e) {
       if (!navigator.onLine || e instanceof TypeError) { // network down: keep the sentence, process when back online
         setQueue((q) => [...q, text]); await say(tr('Internet nahi hai. Entry yaad rakh li, net aate hi karenge.', 'No internet. I saved the entry and will add it when you\'re back online.')); setPhase('idle'); return
       }
@@ -485,7 +460,6 @@ function Assistant({ lang, onSaved, openCustomer, shopOpen, setShopOpen, startTi
     }
     if (session.current !== id) return
     text = p.heard; setHeard(text)
-    if (p.todo) setTodo(p.todo)
     if (p.status === 'noted') onSaved()
     if (p.customer) lastCustomer.current = p.customer.id
     setPreview(p)
@@ -546,14 +520,6 @@ function Assistant({ lang, onSaved, openCustomer, shopOpen, setShopOpen, startTi
         }
         break
       }
-      case 'expense': {
-        const ok = await yesNo(id)
-        if (ok === null) return
-        if (!ok) { setPreview(null); await say(tr('Theek hai, kharcha nahi likha.', 'Okay, expenses not saved.')); break }
-        try { const r = await api.expenses(p.expenses!, requestId); setPreview(null); onSaved(); await say(r.say) } catch (e) { await say(`Error: ${(e as Error).message}`) }
-        break
-      }
-      case 'missing_item': { const a = await ask(); if (session.current === id) return handle(text, id, customerId, a); return }
       case 'missing_intent': { const a = await ask(); if (session.current === id) return handle(`${text} ${a}`, id, customerId); return }
       case 'shop': {
         try {
@@ -632,13 +598,6 @@ function Assistant({ lang, onSaved, openCustomer, shopOpen, setShopOpen, startTi
             : <Icon n="talk" className="relative size-11 md:size-12" />}
         </button>
         <div className="text-[15px] font-medium text-muted">{label}</div>
-        <label onClick={() => { if (busy) stop() }} className="btn-line flex h-12 cursor-pointer items-center gap-2 px-5 font-display font-bold">📷 {tr('Kaagaz ki photo se entry', 'Entry from a paper note')}
-          <input type="file" accept="image/*" capture="environment" className="sr-only" onChange={async (e) => {
-            const f = e.target.files?.[0]; e.target.value = ''
-            if (!f) return
-            setBot(tr('Photo padh rahi hoon…', 'Reading the photo…')); setPhase('thinking')
-            try { const { text } = await api.scan(await shrink(f)); setPhase('idle'); void start(text) } catch (x) { setPhase('idle'); setBot((x as Error).message) }
-          }} /></label>
         {bot && <p className="font-display text-xl font-bold leading-snug text-navy md:text-2xl" aria-live="polite">{bot}</p>}
         {heard && <p className="max-w-[540px] text-xl font-medium leading-snug text-muted md:text-2xl">“{heard}”</p>}
       </>}
@@ -684,21 +643,6 @@ function Assistant({ lang, onSaved, openCustomer, shopOpen, setShopOpen, startTi
           </div>
         </div>
       )}
-      {preview?.status === 'expense' && (
-        <div className="card w-full p-4 text-left">
-          <div className="eyebrow mb-1">{tr('Kharcha', 'Expenses')}</div>
-          <ul>{preview.expenses!.map((e, i) => (
-            <li key={i} className="flex items-center justify-between gap-3 border-b border-line py-2.5">
-              <span><b className="capitalize">{e.label}</b> <span className="tag ml-1 bg-mist text-[10px] text-navy">{e.category}</span></span>
-              <span className="font-mono font-semibold text-due">−{rs(e.amount)}</span>
-            </li>))}</ul>
-          <div className="flex justify-between pt-3 font-display text-lg font-extrabold"><span>{tr('Kul', 'Total')}</span><span className="font-mono">{rs(preview.amount!)}</span></div>
-          <div className="mt-4 flex gap-3">
-            <button onClick={() => reply('nahi')} className="btn-line">{tr('Nahi', 'No')}</button>
-            <button onClick={() => reply('haan')} className="btn-red flex-1">{tr('Haan, likh do', 'Yes, save')}</button>
-          </div>
-        </div>
-      )}
       {preview?.status === 'ambiguous' && (
         <div className="grid w-full gap-2 sm:grid-cols-2">
           {preview.matches!.map((m) => (
@@ -722,9 +666,6 @@ function Assistant({ lang, onSaved, openCustomer, shopOpen, setShopOpen, startTi
             <button onClick={() => reply('haan')} className="btn-red flex-1">{tr('Haan, sab save karo', 'Yes, save all')}</button>
           </div>
         </div>
-      )}
-      {todo && todo.length > 0 && (
-        <ol className="card w-full list-decimal space-y-1 p-4 pl-9 text-left">{todo.map((x, i) => <li key={i}>{x}</li>)}</ol>
       )}
       {link && <a href={link.href} target="_blank" rel="noreferrer" className="flex h-12 w-full items-center justify-center rounded-xl bg-got font-display font-bold text-white no-underline">💬 {link.label}</a>}
       {saved && (
@@ -1117,41 +1058,3 @@ function VoiceLock({ lang }: { lang: Lang }) {
   )
 }
 
-function Notes({ tick, onChange, onStart }: { tick: number; onChange: () => void; onStart: () => void }) {
-  const tr = useT()
-  const [d, setD] = useState<{ notes: Note[]; missed_report: string; forgot: string[] } | null>(null)
-  const load = useCallback(() => { api.notes().then(setD) }, [])
-  useEffect(load, [load, tick])
-  if (!d) return <p className="text-muted">{tr('Loading…', 'Loading…')}</p>
-  const open = d.notes.filter((n) => !n.done)
-  const day = (iso: string | null) => (iso ? new Date(iso + 'T00:00').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' }) : tr('Kabhi bhi', 'Anytime'))
-  return (
-    <div className="flex flex-col gap-6">
-      <div className="grid gap-4 md:grid-cols-2 md:gap-6">
-        <section className="rounded-xl bg-navy p-4 text-white md:p-6">
-          <div className="eyebrow mb-3 !text-mist">{tr('Kya bhool raha hoon?', 'What am I forgetting?')}</div>
-          {d.forgot.length ? <ol className="list-decimal space-y-1.5 pl-5 text-[17px]">{d.forgot.map((x, i) => <li key={i}>{x}</li>)}</ol> : <p className="text-mist">{tr('Sab theek hai, kuch pending nahi.', 'All good, nothing pending.')}</p>}
-        </section>
-        <section className="card p-4 md:p-6">
-          <div className="eyebrow mb-3">{tr('Maal khatam · kya maanga gaya', 'Out of stock · what was asked for')}</div>
-          <p className="text-[17px]">{d.missed_report}</p>
-        </section>
-      </div>
-      <section>
-        <SectionHead title={`${tr('Reminders', 'Reminders')} (${open.length})`} />
-        <ul>
-          {open.map((n) => (
-            <li key={n.id} className="flex min-h-16 items-center justify-between gap-3 border-b border-line py-2">
-              <div className="min-w-0">
-                <div className="font-semibold">{n.kind === 'missed' ? tr(`${n.customer_name ?? 'Grahak'} ne ${n.item ?? 'maal'} maanga`, `${n.customer_name ?? 'A customer'} asked for ${n.item ?? 'an item'}`) : n.text}</div>
-                <div className="text-sm text-muted"><span className={`tag mr-2 text-[10px] ${n.kind === 'missed' ? 'bg-gold/30 text-navy' : 'bg-mist text-navy'}`}>{n.kind === 'missed' ? tr('MAAL', 'STOCK') : tr('YAAD', 'REMINDER')}</span>{day(n.due)}{n.customer_name && n.kind === 'todo' ? ` · ${n.customer_name}` : ''}</div>
-              </div>
-              <button onClick={() => api.noteDone(n.id).then(() => { load(); onChange() })} className="btn-line h-10 flex-none px-3 text-sm">{tr('✓ Ho gaya', '✓ Done')}</button>
-            </li>
-          ))}
-        </ul>
-        {!open.length && <EmptyState small art="bell" onStart={onStart} title={tr('Koi reminder nahi', 'No reminders')} sub={tr('Boliye: “Kal Mohan ko paise dene hain”', 'Say: “Kal Mohan ko paise dene hain” (Hinglish works best for reminders)')} />}
-      </section>
-    </div>
-  )
-}

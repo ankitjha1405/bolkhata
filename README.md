@@ -10,7 +10,7 @@ Voice-first digital khata for Indian kirana shops. Speak a credit or repayment i
 - **API (FastAPI):** `/preview` parses the sentence and validates it without writing; `/transactions` saves atomically. Balances are always computed on the server.
 - **Language:** Profile → Bhasha switches every word in the app and the assistant's replies between Hinglish and English (sent to the API as an `X-Lang` header).
 - **Login:** each shop signs up with mobile number + 4–6 digit PIN (hashed, locks for 15 min after 5 wrong tries). The app keeps a signed 30-day token; every API call is scoped to that shop.
-- **Data (SQLite / Postgres):** shops, customers, transactions, shop days, notes. SQLite on the `bolkhata-data` Docker volume; Postgres (Neon) when `DATABASE_URL` is set, required on Vercel so data survives.
+- **Data (SQLite / Postgres):** shops, customers, transactions, shop days, stock items, sales. SQLite on the `bolkhata-data` Docker volume; Postgres (Neon) when `DATABASE_URL` is set, required on Vercel so data survives.
 
 Flow: tap mic → "Namaste! Aaj kya entry karni hai?" → *"Ramesh ko 250 rupaye ka samaan udhaar diya"* → "Ramesh Kumar ke khate mein 250 rupaye jod doon?" → *"haan"* → "Ho gaya! Ramesh Kumar ka total udhaar ab 750 rupaye hai."
 
@@ -34,7 +34,7 @@ Open the app, tap **Naya khata banaiye**, and tick "Sample grahak" to get demo d
 scripts/demo.sh
 ```
 
-Builds the app, runs it on this Mac and prints a public **https** link (Cloudflare quick tunnel; the mic needs https). Photos of paper notes are read by the Claude Code CLI on this Mac (its own login), so no `ANTHROPIC_API_KEY` is needed. Uses the local SQLite data, never the production database. Ctrl-C stops it; each run gets a new link.
+Builds the app, runs it on this Mac and prints a public **https** link (Cloudflare quick tunnel; the mic needs https). Uses the local SQLite data, never the production database. Ctrl-C stops it; each run gets a new link.
 
 ## Try saying
 

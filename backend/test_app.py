@@ -105,8 +105,3 @@ def test_email_otp():
 def test_tts_off_without_key():
     assert TestClient(main.app).post("/api/tts", json={"text": "नमस्ते"}).status_code == 401
     assert c.post("/api/tts", json={"text": "नमस्ते"}).status_code == 503  # no SARVAM_API_KEY: app falls back to the browser voice
-
-
-def test_scan_needs_key():
-    assert TestClient(main.app).post("/api/scan", json={"image": "x"}).status_code == 401
-    assert c.post("/api/scan", json={"image": "x"}).status_code == 503  # no ANTHROPIC_API_KEY

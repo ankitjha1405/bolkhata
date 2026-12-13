@@ -177,19 +177,10 @@ def parse_name(t: str):
 OPEN_WORDS = _words(["dukaan khol", "dukaan kholo", "dukaan khul", "shop open", "open shop", "open the shop", "din shuru", "dukan chalu"])
 CLOSE_WORDS = _words(["dukaan band", "shop band", "shop close", "close shop", "close the shop", "din khatam", "aaj ke liye band"])
 REMIND_WORDS = _words(["yaad dilao", "remind karo", "reminder bhejo", "tagada", "message bhejo", "whatsapp"])
-# "yaad dila dena" = remember for ME later (a reminder), unlike "yaad dilao" = message the customer now
-NOTE_WORDS = _words(["yaad dilana", "yaad dila dena", "yaad dilaana", "yaad rakhna", "yaad rakho", "bhool na jana", "bhulna mat", "note karo",
-                     "note kar lo", "remind me", "reminder lagao", "reminder set"])
-_TODO = re.compile(r"\b(dene|dena|lene|lena|karna|karne|rakhna|rakhne|bhejna|bhejne|lana|lane|mangwana|milna)\s+(hai|hain|he|h)\b")
-_INFINITIVE = re.compile(r"\b(rakhna|karna|bhejna|lana|mangwana|bulana|puchna|dekhna|chukana|dena|lena)\b")  # "samaan alag rakhna" = a to-do
-MISSED_WORDS = _words(["nahi de paya", "nahi de paaya", "nahi de paye", "nahi diya paya", "nahi tha", "khatam ho gaya", "khatam tha", "stock nahi",
-                       "available nahi", "nahi mila", "out of stock", "maal khatam"])
-MISSED_QUERY = _words(["kya maal khatam", "kya kya khatam", "kya nahi tha", "kya maanga", "kaunsa maal", "missed sale", "lost demand", "kya kya maanga"])
-FORGOT_WORDS = _words(["yaad dilana tha", "yaad dilana hai kya", "kuch yaad dilana", "kya yaad dilana", "kuch yaad hai", "kya bhool raha", "kya bhool rahi", "kuch bhool", "kya pending", "kya baaki kaam", "aaj kya karna", "kya karna hai aaj"])
 WEEKDAYS = {_short(k): v for k, v in {"somvar": 0, "monday": 0, "mangalvar": 1, "mangal": 1, "tuesday": 1, "budhvar": 2, "budh": 2,
             "wednesday": 2, "guruvar": 3, "brihaspativar": 3, "thursday": 3, "shukravar": 4, "shukra": 4, "friday": 4,
             "shanivar": 5, "shani": 5, "saturday": 5, "ravivar": 6, "itvar": 6, "sunday": 6}.items()}
-_STOP |= set(WEEKDAYS)
+_STOP |= set(WEEKDAYS)  # weekday words are never customer names
 _KEYWORDS |= set(WEEKDAYS)
 TODAY_WORDS = _words(["aaj ka hisaab", "aaj ka total", "aaj ka summary", "din ka hisaab", "aaj kitna", "summary", "aaj ki report"])
 ITEMS_WORDS = _words(["kya kya", "kya liya", "kya kharida", "kya samaan", "kya saman"])
@@ -200,15 +191,7 @@ _FILLER = set(_words(["diya", "diye", "di", "de", "do", "dena", "kiya", "kiye", 
 
 def _core(t: str) -> dict:
     amount, name = parse_amount(t), parse_name(t)
-    if _has(t, FORGOT_WORDS):
-        intent = "FORGOT"
-    elif _has(t, MISSED_QUERY):
-        intent = "QUERY_MISSED"
-    elif _has(t, MISSED_WORDS):
-        intent = "MISSED"
-    elif _has(t, NOTE_WORDS) or _TODO.search(t) or (amount is None and _INFINITIVE.search(t)):
-        intent = "NOTE"
-    elif _has(t, OPEN_WORDS):
+    if _has(t, OPEN_WORDS):
         intent = "OPEN_SHOP"
     elif _has(t, CLOSE_WORDS):
         intent = "CLOSE_SHOP"
@@ -304,34 +287,6 @@ def best_guess(texts: list[str], customers: list[dict]) -> str:
     return max(texts, key=score)  # max returns the first of equal scores
 
 
-def due_in_days(t: str):
-    """Days from today a note is due: kal=1, parso=2, weekday names=next one, agle hafte=7; None if no date said."""
-    ws = normalize(t).split()
-    if "parso" in ws:
-        return 2
-    if "kal" in ws or "tomorrow" in ws:
-        return 1
-    if "aaj" in ws or "today" in ws or "abhi" in ws:
-        return 0
-    if "agle" in ws and ("hafte" in ws or "week" in ws):
-        return 7
-    for w in ws:
-        if w in WEEKDAYS:
-            return w  # resolved against today's weekday by the caller
-    return None
-
-
-def missed_item(t: str, name: str | None):
-    """'aj amit ko maggi nahi de paya kal yad dilana' -> 'maggi': words before the 'nahi/khatam' phrase, minus name and filler."""
-    t = normalize(t)
-    m = re.search(r"\b(nahi|khatam|stock|available|out)\b", t)
-    head = t[:m.start()] if m else t
-    generic = set(_words(["samaan", "saman", "maal", "cheez", "chiz", "product", "item", "wo", "woh", "unka", "uska", "unki", "uski"]))
-    ws = [w for w in head.split() if w != name and w not in _STOP and w not in _FILLER and w not in _KEYWORDS and w not in _PARTICLES
-          and w not in generic and w not in _DESCRIBE]
-    return " ".join(ws[-2:]) or None
-
-
 # "jiska 500 baaki hai" / "kal jo uncle aaye the" / "pichle hafte wala": who, described instead of named
 _DESC_AMT = re.compile(r"\b(jiska|jinka|jiske|jinke|jisk[ae])\s+(.+?)\s+(?:rupaye\s+|rs\s+)?(baki|udhar|bakaya)\b(?:\s+(?:hai|he|tha|h))?")
 _DESC_TIME = re.compile(r"\b(kal|pichle hafte|pichhle hafte|last week|aj)\b(?:\s+\S+){0,4}?\s+(the|thi|tha|wala|wali|wale|aye|ayi|aya)\b")
@@ -348,10 +303,6 @@ def describe(text: str):
         days = {"kal": (1, 1), "aj": (0, 0)}.get(m.group(1), (1, 7))
         return (t[:m.start()] + " " + t[m.end():]).strip(), {"days": days}
     return text, None
-
-
-def has_note_words(text: str) -> bool:
-    return _has(normalize(text), NOTE_WORDS)
 
 
 # ---- shop items: "ek kilo aloo, do maggi aur ek surf" -> [(item, qty)] from the shop's own list ----
@@ -443,22 +394,6 @@ def _at(ws, words):
     return None
 
 
-CHANGE_WORDS = _words(["change", "chutta", "chhutta", "chhutte", "wapas kitna", "kitna wapas", "kitne wapas", "kitna lautana", "kitne lautane", "baaki kitna lautana", "return kitna"])
-_PAID_WORDS = _words(["diye", "diya", "di", "de", "note", "paid", "mile", "mila"])
-
-
-def change_due(t: str):
-    """'customer ne 500 diye, bill 347 ka hai' -> (paid, bill, change) or None."""
-    ws = t.split()
-    runs = _amount_runs(ws)
-    if len(runs) != 2 or not (_has(t, CHANGE_WORDS) or (_has(t, ["bill"]) and _has(t, _PAID_WORDS))):
-        return None
-    b = _at(ws, ["bill"])
-    bill = _near(runs, b)[0] if b is not None else min(runs)[0]
-    paid = next(r[0] for r in runs if r[0] != bill) if runs[0][0] != runs[1][0] else bill
-    return (paid, bill, round(paid - bill, 2)) if paid >= bill else None
-
-
 UDHAR_WORDS = _words(["udhaar", "udhar", "udaar", "credit", "khate mein", "baaki"])
 
 
@@ -480,38 +415,3 @@ def split_pay(t: str, total: float | None = None):
     if c is None or u is None or c < 0 or u <= 0 or abs(c + u - total) > 0.01:
         return None
     return (round(c, 2), round(u, 2), round(total, 2))
-
-
-EXPENSE_WORDS = _words(["kharcha", "kharche", "kharch", "kharchaa", "expense", "expenses"])
-EXPENSE_QUERY = _words(["kitna kharcha", "kharcha kitna", "kitne kharche", "kharche kitne", "expense kitna", "kya kya kharcha"])
-EXPENSE_CATS = {
-    "khana-peena": ["chai", "nashta", "khana", "pani", "coffee", "lunch", "dinner", "samosa"],
-    "aana-jaana": ["auto", "rickshaw", "riksha", "petrol", "diesel", "bhada", "kiraya gadi", "transport", "bus", "tempo", "taxi"],
-    "packing": ["packing", "polythene", "panni", "thaili", "carry bag", "bag", "dibba", "tape"],
-    "dukaan ke bill": ["bijli", "light", "kiraya", "rent", "wifi", "recharge", "phone", "paani bill"],
-    "majdoori": ["majdoori", "mazdoori", "palledari", "salary", "pagaar", "helper", "safai", "kaam wala"],
-}
-_EXP_SKIP = set(_words(["aaj", "ka", "ki", "ke", "hua", "hue", "lage", "laga", "lagi", "rupaye", "rs", "aur", "mein", "pe", "par", "diya", "diye", "de", "ho", "gaya", "gaye", "likho", "likh", "do", "karo"]))
-_CAT = {_short(w): k for k, ws in EXPENSE_CATS.items() for w in ws}
-
-
-def expenses(t: str):
-    """'kharcha: chai 30, auto 80, packing 50' -> [{label, amount, category}] or None.
-    Without the word 'kharcha', every label must be a known expense word (so 'Ramesh 500' stays a khata entry)."""
-    ws = [w for w in t.split() if w not in EXPENSE_WORDS and w not in _EXP_SKIP]
-    runs = _amount_runs(ws)
-    if not runs:
-        return None
-    before = ws[:runs[0][1]]
-    segs = []
-    for k, r in enumerate(runs):  # label before each amount ("chai 30"), or after it ("30 ki chai") when nothing comes first
-        lo = runs[k - 1][2] if k else 0
-        hi = runs[k + 1][1] if k + 1 < len(runs) else len(ws)
-        label = ws[lo:r[1]] if before else ws[r[2]:hi]
-        segs.append((" ".join(label), r[0]))
-    out = [{"label": l, "amount": a, "category": next((_CAT[w] for w in l.split() if w in _CAT), "aur")} for l, a in segs if l]
-    if len(out) != len(segs) or not out:
-        return None
-    if not _has(t, EXPENSE_WORDS) and any(o["category"] == "aur" for o in out):
-        return None
-    return out

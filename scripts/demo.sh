@@ -1,13 +1,12 @@
 #!/usr/bin/env bash
 # Hackathon demo: run BolKhata on this Mac and share it over a public https link (Cloudflare quick tunnel).
-# Photos are read by the Claude Code CLI on this Mac (its own login, no API key). Voice: browser Hindi voice,
+# Voice: browser Hindi voice,
 # or ElevenLabs if backend/.env.eleven has an uncommented key. Data: backend/bolkhata.db (local SQLite).
 # Usage: scripts/demo.sh    (Ctrl-C stops everything)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 PORT=${PORT:-8020}
 
-command -v claude >/dev/null || { echo "claude CLI not found (needed to read photos)"; exit 1; }
 command -v cloudflared >/dev/null || { echo "cloudflared not found: brew install cloudflared"; exit 1; }
 
 echo "› Building the app…"
@@ -18,7 +17,7 @@ backend/.venv/bin/pip -q install -r backend/requirements.txt
 set -a
 for f in backend/.env.eleven backend/.env.sarvam; do [ -f "$f" ] && . "$f"; done  # commented-out keys stay off
 set +a
-export SERVE_FRONTEND="$PWD/frontend/dist" SCAN_VIA_CLAUDE_CLI=1
+export SERVE_FRONTEND="$PWD/frontend/dist"
 unset DATABASE_URL POSTGRES_URL  # never touch the production database from a demo
 
 cleanup() { kill "${API:-}" "${TUN:-}" 2>/dev/null || true; }

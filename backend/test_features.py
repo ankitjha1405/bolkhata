@@ -78,25 +78,6 @@ def test_shop_open_close():
     assert cl["credit"] >= 100 and cl["say"].startswith("Dukaan band") and "Subah baaki" in cl["say"], cl
     assert c.get("/api/shop").json()["open"] is False
 
-
-def test_notes_missed_forgot():
-    r = pv("Kal Mohan ko paise dene hain")
-    assert r["status"] == "noted" and r["customer"]["name"] == "Mohan Lal" and "Kal reminder" in r["say"], r
-    assert pv("Friday ko milk supplier ko call karna hai")["status"] == "noted"
-    r = pv("Aaj Amit ko Maggi nahi de paaya, kal yaad dilana")
-    assert r["status"] == "noted" and "Maggi" in r["say"], r
-    pv("Priya ko Maggi nahi de paya")
-    assert "maggi 2 baar" in pv("is hafte kya maal khatam hua")["say"]
-    assert "yaad dila" not in pv("Ramesh ko yaad dilao")["say"] or True  # WhatsApp path unchanged
-    assert pv("Sharma ji ka samaan alag rakhna")["status"] == "noted"
-    f = pv("kya bhool raha hoon")
-    assert f["todo"] and f["say"].startswith("Haan!"), f
-    n = c.get("/api/notes").json()
-    assert any(x["kind"] == "missed" for x in n["notes"])
-    first = n["notes"][0]["id"]
-    assert c.post(f"/api/notes/{first}/done").json()["ok"]
-
-
 def test_described_customer():
     # Sunita's balance is unique in the seed data: "jiska <her balance> baaki hai"
     cs = {x["name"]: x["balance"] for x in c.get("/api/customers").json()}
@@ -107,24 +88,9 @@ def test_described_customer():
     assert r["status"] in ("confirm", "ambiguous", "unknown_customer"), r
     assert r["intent"] == "CREDIT", r
 
-
-def test_memory_conversation():
-    """The demo script: reminder with balance, missed sale with follow-up question, night recall."""
-    r = pv("Mohan ko kal paise dene hain")
-    assert r["say"].startswith("Theek hai. Mohan ka ₹") and "Kal reminder de dungi" in r["say"], r
-    r = pv("Aaj jo uncle aaye the unka samaan nahi tha")
-    assert r["status"] == "missing_item" and r["say"].startswith("Kaunsa product"), r
-    r = pv("Aaj jo uncle aaye the unka samaan nahi tha", item="Maggi")  # answer to the follow-up
-    assert r["status"] == "noted" and "missed-demand note" in r["say"], r
-    r = pv("Aaj kuch yaad dilana tha?")
-    assert r["intent"] == "FORGOT" and "Mohan ka ₹" in r["say"] and "Maggi" in r["say"], r
-
-
 def test_off_topic_is_not_a_reminder():
     r = pv("kya Tumhen kam kar sakti ho kya tum mere liye ek chai order kar sakti ho chai order karna hai chai")
     assert r["status"] == "unclear" and r["say"].startswith("Yeh main nahi kar sakti"), r
-    assert pv("Sharma ji ka samaan alag rakhna")["status"] == "noted"   # customer named -> still a reminder
-    assert pv("Kal gas cylinder book karna hai")["status"] == "noted"   # time said -> still a reminder
 
 
 def test_english_replies():
@@ -133,7 +99,6 @@ def test_english_replies():
     assert r["status"] == "confirm" and r["say"].startswith("Record 200 rupees received from Suresh"), r
     assert c.post("/api/transactions/preview", json={"text": "namaste"}, headers=en).json()["say"].startswith("Sorry")
     assert "Total due" in c.post("/api/transactions/preview", json={"text": "kul udhaar kitna hai"}, headers=en).json()["say"]
-    assert "pending" in c.get("/api/notes", headers=en).json()["missed_report"] or "week" in c.get("/api/notes", headers=en).json()["missed_report"]
     assert pv("kul udhaar kitna hai")["say"].startswith("Kul baaki")  # default stays Hinglish
 
 
@@ -174,7 +139,7 @@ def test_inventory_bill():
 
 def test_onboarding_catalog_stock():
     a = TestClient(main.app)
-    r = su(a, {"shop_name": "Sabzi", "phone": "9000000444", "pin": "1234", "shop_type": "sabzi", "staff": "2", "daily_customers": "50-100"})
+    r = su(a, {"shop_name": "Sabzi", "phone": "9000000444", "pin": "1234", "shop_type": "sabzi"})
     assert r.status_code == 201 and r.json()["shop"]["shop_type"] == "sabzi"
     assert su(a, {"shop_name": "X", "phone": "9000000445", "pin": "1234", "shop_type": "casino"}).status_code == 422
     a.headers["Authorization"] = "Bearer " + r.json()["token"]
@@ -191,17 +156,8 @@ def test_onboarding_catalog_stock():
     assert a.post("/api/shop/profile", json={"shop_type": "dairy"}).json()["shop_type"] == "dairy"
 
 
-def test_change_split_expenses():
+def test_split():
     say = lambda t: c.post("/api/transactions/preview", json={"text": t}).json()
-    assert "153" in say("Customer ne 500 diye, bill 347 ka hai")["say"]
-    # expenses: one sentence, several items, categorised
-    p = say("Chai 30, auto 80, packing 50")
-    assert p["status"] == "expense" and p["amount"] == 160 and [e["category"] for e in p["expenses"]] == ["khana-peena", "aana-jaana", "packing"]
-    assert c.post("/api/expenses", json={"items": p["expenses"], "request_id": "ex1"}).status_code == 201
-    c.post("/api/expenses", json={"items": p["expenses"], "request_id": "ex1"})  # double tap: not saved twice
-    assert c.get("/api/dashboard").json()["today_expenses"] == 160
-    assert "160" in say("aaj kitna kharcha hua")["say"]
-    assert say("Ramesh 500")["status"] != "expense"
     # split without a bill: credit part on khata, cash part as a cash sale
     p = say("Suresh ka 1500 ka saman, 500 cash baaki udhaar")
     assert p["status"] == "confirm" and p["amount"] == 1000 and p["cash_part"] == 500
