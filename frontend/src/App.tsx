@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
-import { api, auth, rs, when, type Shop, type Customer, type Dashboard, type Preview, type Tx } from './api'
+import { api, auth, rs, when, type Shop, type Customer, type Dashboard, type Preview, type Reminder, type Tx } from './api'
 import { LANGS, canListen, stopSpeaking, lastAlternatives, lastUnclear, listen, speak, wake, type Lang, type Listener } from './voice'
 import * as VP from './voiceprint'
 
@@ -498,7 +498,24 @@ function Assistant({ lang, onSaved, openCustomer, shopOpen, setShopOpen, startTi
         } catch (e) { await say(`Error: ${(e as Error).message}`) }
         break
       }
-      case 'remind': setLink({ href: p.link!, label: tr(`${p.customer!.name} ko WhatsApp reminder bhejo`, `Send WhatsApp reminder to ${p.customer!.name}`) }); break
+      case 'remind': {
+        const ok = await yesNo(id)
+        if (ok === null) return
+        if (!ok) { await say(tr('Theek hai, nahi bheja.', "Okay, not sent.")); break }
+        try {
+          const r = await api.remindSend(p.customer!.id, p.channel || 'whatsapp')
+          if (r.link) setLink({ href: r.link, label: tr(`${p.customer!.name} ko WhatsApp reminder bhejo`, `Send WhatsApp reminder to ${p.customer!.name}`) })
+          await say(r.say)
+        } catch (e) { await say((e as Error).message) }
+        break
+      }
+      case 'remind_all': {
+        const ok = await yesNo(id)
+        if (ok === null) return
+        if (!ok) { await say(tr('Theek hai, nahi bheja.', "Okay, not sent.")); break }
+        try { await say((await api.remindAll(p.channel || 'whatsapp')).say) } catch (e) { await say((e as Error).message) }
+        break
+      }
       case 'ambiguous': {
         const a = await ask()
         if (session.current !== id) return
@@ -788,7 +805,14 @@ function EditCustomer({ c, done }: { c: Customer; done: (updated?: Customer) => 
 function CustomerDetail({ id, tick, back, onStart, onSaved }: { id: number; tick: number; back: () => void; onStart: () => void; onSaved: () => void }) {
   const tr = useT()
   const [editing, setEditing] = useState(false)
-  const [c, setC] = useState<(Customer & { transactions: Tx[] }) | null>(null)
+  const [c, setC] = useState<(Customer & { transactions: Tx[]; reminders: Reminder[] }) | null>(null)
+  const [msg, setMsg] = useState('')
+  const [sending, setSending] = useState(false)
+  const send = async (ch: 'whatsapp' | 'call') => {
+    setSending(true); setMsg('')
+    try { const r = await api.remindSend(id, ch); setMsg(r.say); if (r.link) window.open(r.link, '_blank'); api.customer(id).then(setC) } catch (e) { setMsg((e as Error).message) }
+    setSending(false)
+  }
   const [remindLink, setRemindLink] = useState('')
   useEffect(() => { api.customer(id).then(setC); api.remind(id).then((r) => setRemindLink(r.link)).catch(() => {}) }, [id, tick])
   if (!c) return <p className="text-muted">{tr('Loading…', 'Loading…')}</p>
@@ -804,8 +828,13 @@ function CustomerDetail({ id, tick, back, onStart, onSaved }: { id: number; tick
             <p className="text-muted">{[c.phone && <span key="p" className="font-mono">{c.phone}</span>, c.relation && <span key="r" className="tag ml-2 bg-mist text-navy">{c.relation}</span>]}</p></div>
           <button onClick={() => setEditing(!editing)} className="btn-line h-10 px-3 text-sm">✏️ {tr('Badlo', 'Edit')}</button>
         </div>
-        {c.balance > 0 && remindLink && <a href={remindLink} target="_blank" rel="noreferrer" className="flex h-11 items-center rounded-xl bg-got px-5 font-display font-bold text-white no-underline">💬 {tr('WhatsApp reminder bhejo', 'Send WhatsApp reminder')}</a>}
+        {c.balance > 0 && <div className="flex flex-wrap gap-2">
+          <button disabled={sending} onClick={() => send('whatsapp')} className="flex h-11 items-center rounded-xl bg-got px-5 font-display font-bold text-white">💬 {tr('WhatsApp reminder', 'WhatsApp reminder')}</button>
+          <button disabled={sending} onClick={() => send('call')} className="btn-line flex h-11 items-center px-5 font-display font-bold">📞 {tr('Call karke yaad dilao', 'Reminder call')}</button>
+          {remindLink && <a href={remindLink} target="_blank" rel="noreferrer" className="self-center text-sm text-muted underline">{tr('khud bhejo', 'send yourself')}</a>}
+        </div>}
       </div>
+      {msg && <p role="status" className="rounded-xl bg-mist p-3 text-navy">{msg}</p>}
       {editing && <EditCustomer c={c} done={(u) => { setEditing(false); if (u) { setC({ ...c, ...u }); onSaved() } }} />}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-6">
         <Stat label={tr('Purana baaki', 'Opening due')} value={rs(c.opening_balance)} />
@@ -813,6 +842,10 @@ function CustomerDetail({ id, tick, back, onStart, onSaved }: { id: number; tick
         <Stat label={tr('Payment mila', 'Payment received')} value={rs(paid)} kind="got" />
         <Stat label={tr('Abhi baaki', 'Due now')} value={rs(c.balance)} kind="gold" />
       </div>
+      {c.reminders.length > 0 && <section>
+        <SectionHead title={tr('Yaad dilaya', 'Reminders sent')} />
+        <ul>{c.reminders.map((r, i) => <li key={i} className="flex justify-between border-b border-line py-2 text-sm"><span>{r.channel === 'call' ? '📞 Call' : '💬 WhatsApp'} · {rs(r.amount)}</span><span className="text-muted">{when(r.created_at)}</span></li>)}</ul>
+      </section>}
       <section>
         <SectionHead title={tr('Khata', 'Account')} />
         <ul>{c.transactions.map((t) => <TxRow key={t.id} t={t} showName={false} />)}</ul>

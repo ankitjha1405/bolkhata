@@ -81,6 +81,8 @@ def init():
           tries INTEGER NOT NULL DEFAULT 0, sent_at REAL NOT NULL);
         CREATE TABLE IF NOT EXISTS sales(id INTEGER PRIMARY KEY, shop_id INTEGER NOT NULL REFERENCES shops(id), customer_id INTEGER REFERENCES customers(id),
           mode TEXT NOT NULL CHECK(mode IN ('cash','credit')), total REAL NOT NULL, items TEXT NOT NULL, created_at TEXT NOT NULL, request_id TEXT UNIQUE);
+        CREATE TABLE IF NOT EXISTS reminders(id INTEGER PRIMARY KEY, shop_id INTEGER NOT NULL REFERENCES shops(id), customer_id INTEGER NOT NULL REFERENCES customers(id),
+          channel TEXT NOT NULL CHECK(channel IN ('whatsapp','call')), amount REAL NOT NULL, provider_id TEXT, created_at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS app_secret(id INTEGER PRIMARY KEY, value TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS customers(id INTEGER PRIMARY KEY, name TEXT NOT NULL, phone TEXT,
           opening_balance REAL NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
@@ -382,7 +384,8 @@ def get_customer(cid: int, sid: int = Depends(auth)):
         cs = customers(c, sid, cid)
         if not cs:
             raise HTTPException(404, T("Grahak nahi mila", "Customer not found"))
-        return cs[0] | {"transactions": tx_rows(c, sid, "AND t.customer_id=?", (cid,), 500)}
+        return cs[0] | {"transactions": tx_rows(c, sid, "AND t.customer_id=?", (cid,), 500),
+                        "reminders": [dict(r) for r in c.execute("SELECT channel, amount, created_at FROM reminders WHERE customer_id=? ORDER BY id DESC LIMIT 20", (cid,))]}
 
 
 def _split(d):
@@ -488,6 +491,11 @@ def preview(body: PreviewIn, sid: int = Depends(auth)):
             return d | {"status": "shop", "action": "open" if d["intent"] == "OPEN_SHOP" else "close", "say": ""}
         if d["intent"] == "QUERY_TODAY":
             return d | {"status": "answer", "say": _today(c, sid, cs)}
+        if d["intent"] == "REMIND" and P._has(d["normalized"], P.ALL_WORDS):
+            due = [x for x in cs if x["balance"] > 0]
+            ch = "call" if P._has(d["normalized"], P.CALL_WORDS) else "whatsapp"
+            return d | {"status": "remind_all", "channel": ch, "say": T(f"{len(due)} grahakon par {_fmt(_outstanding(cs))} rupaye baaki hain. Sabko {'call karke' if ch == 'call' else 'WhatsApp par'} yaad dila doon?",
+                                                                     f"{len(due)} customers owe {_fmt(_outstanding(cs))} rupees. Remind them all {'by call' if ch == 'call' else 'on WhatsApp'}?")}
         if d["intent"] in ("REMIND", "QUERY_ITEMS"):
             if not matches:
                 return d | {"status": "unknown_customer", "say": T(f"{d['name'] or 'Is'} naam ka koi grahak nahi mila.", f"No customer named {d['name'] or 'that'} found.")}
@@ -495,8 +503,10 @@ def preview(body: PreviewIn, sid: int = Depends(auth)):
             if d["intent"] == "REMIND":
                 if m["balance"] <= 0:
                     return d | {"status": "answer", "customer": m, "say": T(f"{m['name']} ka koi udhaar baaki nahi hai.", f"{m['name']} has nothing due.")}
-                return d | {"status": "remind", "customer": m, "link": _wa(m, _remind_text(m)),
-                            "say": T(f"{m['name']} ka {_fmt(m['balance'])} baaki hai. WhatsApp message taiyaar hai, bhejiye button dabaiye.", f"{m['name']} owes {_fmt(m['balance'])}. The WhatsApp message is ready, tap the send button.")}
+                ch = "call" if P._has(d["normalized"], P.CALL_WORDS) else "whatsapp"
+                how = T("call karke", "by phone call") if ch == "call" else T("WhatsApp par", "on WhatsApp")
+                return d | {"status": "remind", "customer": m, "channel": ch, "link": _wa(m, _remind_text(m)),
+                            "say": T(f"{m['name']} ka {_fmt(m['balance'])} baaki hai. {how} yaad dila doon?", f"{m['name']} owes {_fmt(m['balance'])}. Remind them {how}?")}
             since = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat(timespec="seconds")
             got = [r["description"] for r in tx_rows(c, sid, "AND t.customer_id=? AND t.type='CREDIT' AND t.created_at>=?", (m["id"], since), 10) if r["description"]]
             return d | {"status": "answer", "customer": m,
@@ -695,6 +705,91 @@ def remind(cid: int, sid: int = Depends(auth)):
         if not cust:
             raise HTTPException(404, T("Grahak nahi mila", "Customer not found"))
         return {"link": _wa(cust[0], _remind_text(cust[0]))}
+
+
+# ---- udhaar reminders that BolKhata sends itself: Twilio WhatsApp message or a Hindi voice call ----
+REMIND_GAP_H = 12  # don't chase the same customer on the same channel more than this often
+
+
+def _twilio(kind, data):
+    """POST to Twilio (Messages / Calls). None = Twilio not configured (caller falls back to a tap-to-send link)."""
+    sid_, tok = os.getenv("TWILIO_ACCOUNT_SID"), os.getenv("TWILIO_AUTH_TOKEN")
+    if not (sid_ and tok):
+        return None
+    from urllib.parse import urlencode
+    req = urllib.request.Request(f"https://api.twilio.com/2010-04-01/Accounts/{sid_}/{kind}.json", data=urlencode(data).encode(), method="POST",
+                                 headers={"Authorization": "Basic " + base64.b64encode(f"{sid_}:{tok}".encode()).decode(), "User-Agent": "bolkhata"})
+    try:
+        return json.loads(urllib.request.urlopen(req, timeout=15).read())
+    except Exception as ex:
+        detail = getattr(ex, "read", lambda: b"")()
+        print("twilio failed:", detail[:300] or ex)
+        msg = (json.loads(detail).get("message") if detail[:1] == b"{" else None) or str(ex)
+        raise HTTPException(502, T(f"Bhej nahi paayi: {msg}", f"Couldn't send: {msg}"))
+
+
+def _e164(phone):
+    d = "".join(ch for ch in (phone or "") if ch.isdigit())
+    return "+91" + d[-10:] if len(d) >= 10 else None
+
+
+def _call_twiml(cust, shop):
+    """What the customer hears. Devanagari so the Hindi voice pronounces it right; names stay as written."""
+    from xml.sax.saxutils import escape
+    line = escape(f"नमस्ते {cust['name']} जी। {shop} दुकान पर आपका {_fmt(cust['balance'])} रुपये उधार बाकी है। कृपया जल्दी चुका दीजिए। धन्यवाद।")
+    say = f'<Say language="hi-IN" voice="{os.getenv("TWILIO_CALL_VOICE", "Polly.Aditi")}">{line}</Say>'
+    return f"<Response>{say}<Pause length=\"1\"/>{say}</Response>"
+
+
+def _send_reminder(c, sid, cust, channel):
+    """-> dict for the app: sent, or why not (no phone, nothing due, too soon, Twilio off -> link)."""
+    if cust["balance"] <= 0:
+        return {"sent": False, "say": T(f"{cust['name']} ka koi udhaar baaki nahi hai.", f"{cust['name']} has nothing due.")}
+    to = _e164(cust.get("phone"))
+    if not to:
+        return {"sent": False, "say": T(f"{cust['name']} ka mobile number nahi hai. Khata kholkar number jodiye.", f"No mobile number for {cust['name']}. Add it in their account.")}
+    since = (datetime.now(timezone.utc) - timedelta(hours=REMIND_GAP_H)).isoformat(timespec="seconds")
+    if c.execute("SELECT 1 FROM reminders WHERE customer_id=? AND channel=? AND created_at>=?", (cust["id"], channel, since)).fetchone():
+        return {"sent": False, "say": T(f"{cust['name']} ko aaj pehle hi yaad dilaya ja chuka hai.", f"{cust['name']} was already reminded today.")}
+    shop = c.execute("SELECT name FROM shops WHERE id=?", (sid,)).fetchone()["name"]
+    if channel == "whatsapp":
+        r = _twilio("Messages", {"From": os.getenv("TWILIO_WHATSAPP_FROM", "whatsapp:+14155238886"), "To": "whatsapp:" + to,
+                                 "Body": _remind_text(cust).replace("hamari dukaan", shop).replace("our shop", shop)})
+    else:
+        r = _twilio("Calls", {"From": os.getenv("TWILIO_CALL_FROM", ""), "To": to, "Twiml": _call_twiml(cust, shop)})
+    if r is None:
+        return {"sent": False, "link": _wa(cust, _remind_text(cust)),
+                "say": T("Auto-bhejna abhi chalu nahi hai. WhatsApp button dabakar bhejiye.", "Auto-send isn't set up. Tap the WhatsApp button to send.")}
+    c.execute("INSERT INTO reminders(shop_id,customer_id,channel,amount,provider_id,created_at) VALUES(?,?,?,?,?,?)",
+              (sid, cust["id"], channel, cust["balance"], r.get("sid"), now()))
+    what = T("WhatsApp bhej diya", "WhatsApp sent") if channel == "whatsapp" else T("call laga di", "call placed")
+    return {"sent": True, "say": T(f"{cust['name']} ko {_fmt(cust['balance'])} rupaye ke liye {what}.", f"{what.capitalize()} to {cust['name']} for {_fmt(cust['balance'])} rupees.")}
+
+
+class RemindIn(BaseModel):
+    channel: str = Field("whatsapp", pattern="^(whatsapp|call)$")
+
+
+@app.post("/api/customers/{cid}/remind")
+def remind_send(cid: int, body: RemindIn, sid: int = Depends(auth)):
+    with db() as c:
+        cust = customers(c, sid, cid)
+        if not cust:
+            raise HTTPException(404, T("Grahak nahi mila", "Customer not found"))
+        return _send_reminder(c, sid, cust[0], body.channel)
+
+
+@app.post("/api/remind/all")
+def remind_all(body: RemindIn, sid: int = Depends(auth)):
+    """Remind everyone who owes money (skips: no phone, reminded recently)."""
+    with db() as c:
+        due = [x for x in customers(c, sid) if x["balance"] > 0]
+        res = [_send_reminder(c, sid, x, body.channel) for x in due]
+    sent = sum(r["sent"] for r in res)
+    if due and not sent and any("link" in r for r in res):
+        return {"sent": 0, "say": T("Auto-bhejna abhi chalu nahi hai.", "Auto-send isn't set up.")}
+    return {"sent": sent, "say": T(f"{sent} grahakon ko yaad dila diya. {len(due) - sent} chhoot gaye (number nahi, ya aaj pehle hi bheja).",
+                                    f"Reminded {sent} customers. {len(due) - sent} skipped (no number, or already reminded today).")}
 
 
 def _outstanding(cs):

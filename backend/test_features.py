@@ -110,3 +110,24 @@ def test_split():
     cash0 = c.get("/api/dashboard").json()["today_cash_sales"]
     r = c.post("/api/transactions", json={"customer_id": p["customer"]["id"], "type": "CREDIT", "amount": 1000, "description": p["items"], "cash_part": 500}).json()
     assert r["customer"]["balance"] == p["new_balance"] and c.get("/api/dashboard").json()["today_cash_sales"] == cash0 + 500
+
+
+def test_udhaar_reminders(monkeypatch):
+    say = lambda t: c.post("/api/transactions/preview", json={"text": t}).json()
+    ram = next(x for x in c.get("/api/customers").json() if x["name"] == "Ramesh Kumar")
+    # Twilio off: falls back to the tap-to-send WhatsApp link
+    r = c.post(f"/api/customers/{ram['id']}/remind", json={"channel": "whatsapp"}).json()
+    assert not r["sent"] and r["link"].startswith("https://wa.me/91")
+    sent = []
+    monkeypatch.setattr(main, "_twilio", lambda kind, data: sent.append((kind, data)) or {"sid": "SM1"})
+    p = say("Ramesh ko call karke yaad dilao")
+    assert p["status"] == "remind" and p["channel"] == "call"
+    r = c.post(f"/api/customers/{ram['id']}/remind", json={"channel": "call"}).json()
+    assert r["sent"] and sent[-1][0] == "Calls" and sent[-1][1]["To"] == "+919876500001" and "उधार बाकी" in sent[-1][1]["Twiml"]
+    assert not c.post(f"/api/customers/{ram['id']}/remind", json={"channel": "call"}).json()["sent"]  # not twice in 12 h
+    r = c.post(f"/api/customers/{ram['id']}/remind", json={"channel": "whatsapp"}).json()
+    assert r["sent"] and sent[-1][1]["To"] == "whatsapp:+919876500001" and "Test" in sent[-1][1]["Body"]  # shop name in message
+    assert [x["channel"] for x in c.get(f"/api/customers/{ram['id']}").json()["reminders"]] == ["whatsapp", "call"]
+    assert say("sabko yaad dilao")["status"] == "remind_all"
+    r = c.post("/api/remind/all", json={"channel": "whatsapp"}).json()
+    assert r["sent"] >= 1 and all(k == "Messages" for k, _ in sent[2:])  # only customers with a phone and money due

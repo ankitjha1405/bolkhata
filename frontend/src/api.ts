@@ -2,13 +2,14 @@ export type Customer = { id: number; name: string; title: string | null; relatio
 export type Tx = { id: number; customer_id: number; customer_name: string; type: 'CREDIT' | 'PAYMENT'; amount: number; description: string | null; created_at: string }
 export type Dashboard = { today_cash_sales?: number; today_credit: number; today_payments: number; total_outstanding: number; customer_count: number; recent: Tx[] }
 export type Preview = {
-  status: 'confirm' | 'new_customer' | 'ambiguous' | 'missing_amount' | 'missing_customer' | 'invalid_amount' | 'unclear' | 'unknown_customer' | 'answer' | 'multi' | 'remind' | 'missing_intent' | 'shop' | 'noted'
+  status: 'confirm' | 'new_customer' | 'ambiguous' | 'missing_amount' | 'missing_customer' | 'invalid_amount' | 'unclear' | 'unknown_customer' | 'answer' | 'multi' | 'remind' | 'remind_all' | 'missing_intent' | 'shop' | 'noted'
   intent: string; name: string | null; amount: number | null; say: string; heard: string; items?: string | null
   customer?: Customer; matches?: Customer[]; new_balance?: number; duplicate?: boolean; risk?: string | null; link?: string; action?: 'open' | 'close'
-  cash_part?: number | null
+  cash_part?: number | null; channel?: 'whatsapp' | 'call'
   entries?: { customer: Customer; intent: 'CREDIT' | 'PAYMENT'; amount: number; items: string | null; new_balance: number }[]
 }
 
+export type Reminder = { channel: 'whatsapp' | 'call'; amount: number; created_at: string }
 export type Shop = { id: number; name: string; owner: string | null; phone: string }
 const TOKEN = 'bk_token'
 export const auth = {
@@ -34,7 +35,7 @@ export const api = {
   me: () => call<Shop>('/auth/me'),
   dashboard: () => call<Dashboard>('/dashboard'),
   customers: (q = '') => call<Customer[]>(`/customers${q ? `?q=${encodeURIComponent(q)}` : ''}`),
-  customer: (id: number) => call<Customer & { transactions: Tx[] }>(`/customers/${id}`),
+  customer: (id: number) => call<Customer & { transactions: Tx[]; reminders: Reminder[] }>(`/customers/${id}`),
   editCustomer: (id: number, b: { name: string; title: string; phone: string; relation: string }) => call<Customer>(`/customers/${id}`, b),
   createCustomer: (b: { name: string; phone?: string; opening_balance: number }) => call<Customer>('/customers', b),
   transactions: () => call<Tx[]>('/transactions'),
@@ -44,6 +45,8 @@ export const api = {
   save: (b: { customer_id?: number; new_customer_name?: string; type: string; amount: number; description?: string; request_id: string; cash_part?: number }) =>
     call<{ customer: Customer; say: string; receipt_link: string }>('/transactions', b),
   alias: (heard: string, customer_id: number) => call('/aliases', { heard, customer_id }),
+  remindSend: (id: number, channel: 'whatsapp' | 'call') => call<{ sent: boolean; say: string; link?: string }>(`/customers/${id}/remind`, { channel }),
+  remindAll: (channel: 'whatsapp' | 'call') => call<{ sent: number; say: string }>('/remind/all', { channel }),
   remind: (id: number) => call<{ link: string }>(`/customers/${id}/remind`),
   yesno: (text: string) => call<{ answer: 'yes' | 'no' | null }>('/yesno', { text }),
 }

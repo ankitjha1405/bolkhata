@@ -15,7 +15,7 @@ echo "› Python packages…"
 backend/.venv/bin/pip -q install -r backend/requirements.txt
 
 set -a
-for f in backend/.env.eleven backend/.env.sarvam; do [ -f "$f" ] && . "$f"; done  # commented-out keys stay off
+for f in backend/.env.eleven backend/.env.sarvam backend/.env.twilio; do [ -f "$f" ] && . "$f"; done  # commented-out keys stay off
 set +a
 export SERVE_FRONTEND="$PWD/frontend/dist"
 unset DATABASE_URL POSTGRES_URL  # never touch the production database from a demo

@@ -176,7 +176,9 @@ def parse_name(t: str):
 
 OPEN_WORDS = _words(["dukaan khol", "dukaan kholo", "dukaan khul", "shop open", "open shop", "open the shop", "din shuru", "dukan chalu"])
 CLOSE_WORDS = _words(["dukaan band", "shop band", "shop close", "close shop", "close the shop", "din khatam", "aaj ke liye band"])
-REMIND_WORDS = _words(["yaad dilao", "remind karo", "reminder bhejo", "tagada", "message bhejo", "whatsapp"])
+REMIND_WORDS = _words(["yaad dilao", "yaad dila do", "remind karo", "reminder bhejo", "tagada", "message bhejo", "whatsapp", "call karo", "call karke", "phone karo", "phone karke", "call lagao"])
+CALL_WORDS = _words(["call", "phone", "fone", "kol"])
+ALL_WORDS = _words(["sabko", "sab ko", "sabhi ko", "sab grahakon", "everyone", "all customers"])
 WEEKDAYS = {_short(k): v for k, v in {"somvar": 0, "monday": 0, "mangalvar": 1, "mangal": 1, "tuesday": 1, "budhvar": 2, "budh": 2,
             "wednesday": 2, "guruvar": 3, "brihaspativar": 3, "thursday": 3, "shukravar": 4, "shukra": 4, "friday": 4,
             "shanivar": 5, "shani": 5, "saturday": 5, "ravivar": 6, "itvar": 6, "sunday": 6}.items()}
