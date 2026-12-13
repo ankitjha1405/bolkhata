@@ -313,3 +313,14 @@ def test_items_from_bolo():
     assert p["status"] == "answer" and "Badam" in p["say"], p
     assert cl.post("/api/transactions/preview", json={"text": "maggi ka daam 15 kar do"}).json()["status"] == "answer"
     assert cl.post("/api/transactions/preview", json={"text": "Ramu ne 2 maggi aur 1 kilo badam liya"}).json()["amount"] == 30 + 900
+
+
+def test_multi_new_people():
+    cl = TestClient(main.app)
+    cl.headers["Authorization"] = "Bearer " + su(cl, {"shop_name": "M", "phone": "9000000202", "pin": "1234"}).json()["token"]
+    got = lambda t: [(e["name"], e["intent"], e["amount"]) for e in cl.post("/api/transactions/preview", json={"text": t}).json().get("entries") or []]
+    assert got("Rohit ko 500 Sonu ko 300 Pinky ko 200") == [("Rohit", "CREDIT", 500), ("Sonu", "CREDIT", 300), ("Pinky", "CREDIT", 200)]
+    assert got("Rohit, Sonu aur Pinky teeno ko 100") == [("Rohit", "CREDIT", 100), ("Sonu", "CREDIT", 100), ("Pinky", "CREDIT", 100)]
+    assert got("Rohit ne 2 maggi aur 3 biscuit liye aur Sonu ne 1 kilo cheeni li") == [("Rohit", "CREDIT", 58), ("Sonu", "CREDIT", 45)]
+    assert got("Rohit ne 2 maggi aur 1 kilo aata liya") == []  # one person, one bill
+    assert got("Rohit ko 500, Sonu ko 300 aur Pinky ne 200 diye")[2] == ("Pinky", "PAYMENT", 200)

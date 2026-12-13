@@ -71,7 +71,7 @@ YES = _words(["haan", "han", "ha", "ji", "yes", "theek", "sahi", "kar do", "jod 
 NO = _words(["nahi", "nahin", "nai", "na", "no", "cancel", "mat", "galat", "ruko", "radd", "rehne do", "rahne do", "chhodo", "chhod do", "jane do", "jaane do", "don t", "dont", "stop"])
 _STOP = set(_words(["ko", "ne", "se", "ka", "ki", "ke", "pe", "par", "ji", "bhai", "rupaye", "rupay", "rupee", "rupees", "rs", "ru",
                     "aaj", "maine", "mujhe", "mera", "meri", "naam", "sabka", "sab", "aur", "abhi", "kal",
-                    "account", "khaate", "me", "mein", "main", "mai", "karo", "kar", "do", "dijiye", "please", "plz", "wala", "wale", "dukan", "dukaan", "shop", "to", "for", "from", "of", "in", "the", "a", "rs", "rupees", "usne", "unhone", "isne", "inhone", "usane", "isane", "kharida", "kharidi", "kharide", "kharid", "kharidna", "purchase", "purchased", "what", "is", "how", "much", "does", "do", "did", "has", "have", "my", "on", "by", "with", "it", "this", "please", "him", "her", "and", "remind", "reminder", "whatsapp", "call", "phone", "message", "send", "put", "record", "under", "this", "sale", "goods", "money", "shop", "yet", "later", "pending", "dues", "pay"]))
+                    "account", "khaate", "me", "mein", "main", "mai", "karo", "kar", "do", "dijiye", "please", "plz", "wala", "wale", "dukan", "dukaan", "shop", "to", "for", "from", "of", "in", "the", "a", "rs", "rupees", "dono", "donon", "teeno", "tino", "tinon", "charo", "charon", "sabhi", "both", "each", "usne", "unhone", "isne", "inhone", "usane", "isane", "kharida", "kharidi", "kharide", "kharid", "kharidna", "purchase", "purchased", "what", "is", "how", "much", "does", "do", "did", "has", "have", "my", "on", "by", "with", "it", "this", "please", "him", "her", "and", "remind", "reminder", "whatsapp", "call", "phone", "message", "send", "put", "record", "under", "this", "sale", "goods", "money", "shop", "yet", "later", "pending", "dues", "pay"]))
 _DESCRIBE = set(_words(["woh", "wo", "vo", "jo", "jiska", "jinka", "jiske", "jinke", "jisko", "wala", "wali", "wale", "aaye", "aayi",
                          "aaya", "the", "thi", "tha", "pichle", "hafte", "kal", "parso", "subah", "shaam", "uncle", "aunty", "customer", "grahak"]))
 PRONOUNS = set(_words(["uske", "usko", "uska", "uski", "unke", "unko", "unka", "iske", "isko", "iska", "wahi", "usi", "unhi", "same", "usne", "unhone", "isne", "inhone", "usane", "unhone", "isane"]))
@@ -287,6 +287,7 @@ def detect(text: str) -> dict:
 
 def split_entries(text: str) -> list[str]:
     """Candidate parts of a multi-entry sentence. Caller decides if they are really separate entries."""
+    text = re.sub(r"(\d)\s+(?=[^\s\d,]+\s+(?:ko|ne|se|को|ने|से)(?:\s|$))", r"\1 , ", text)  # "Rohit ko 500 Sonu ko 300": a new name after an amount starts a new entry
     parts = re.split(r"[,;।|]|\b(?:aur|and|phir|fir|uske baad)\b|\bऔर\b|\bफिर\b", text, flags=re.I)
     return [p.strip() for p in parts if p and p.strip()]
 
@@ -485,3 +486,6 @@ def switch_name(reply: str, old: str | None) -> str | None:
     old_n = normalize(old or "")
     names = [w for w in t.split() if _is_name(w) and w not in _SWITCH_SKIP and w not in old_n.split() and w not in YES and w not in NO]
     return names[-1].title() if names else None
+
+
+GROUP_WORDS = _words(["dono", "donon", "teeno", "tino", "tinon", "charo", "charon", "sabko", "sab ko", "sabhi ko", "both", "each", "all of them", "har ek"])

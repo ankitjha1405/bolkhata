@@ -2,149 +2,293 @@
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;800;900&family=Hind:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;700&display=block" rel="stylesheet">
 <style>
 @page{size:1600px 900px;margin:0}
-:root{--n:#202C43;--n2:#2B3956;--g:#D7A83D;--r:#D84C38;--gr:#26765C;--p:#F5F0E4;--l:#E6DECB;--m:#6B7280}
+:root{--n:#202C43;--n2:#2B3956;--n3:#3A4A6B;--g:#D7A83D;--g2:#F3E3BC;--r:#D84C38;--r2:#F6DCD6;--gr:#26765C;--gr2:#DCEDE6;--p:#F5F0E4;--l:#E6DECB;--m:#5F6878}
 *{box-sizing:border-box;margin:0;padding:0}body{font-family:Hind,sans-serif;color:var(--n)}
-.s{width:1600px;height:900px;padding:80px 100px;position:relative;background:var(--p);page-break-after:always;overflow:hidden}
+.s{width:1600px;height:900px;padding:64px 90px 90px;position:relative;background:var(--p);page-break-after:always;overflow:hidden}
 .d{background:var(--n);color:#fff}
-.tag{font-family:'IBM Plex Mono';font-weight:700;font-size:16px;letter-spacing:4px;color:var(--g);text-transform:uppercase;display:flex;align-items:center;gap:14px}
+.tag{font-family:'IBM Plex Mono';font-weight:700;font-size:15px;letter-spacing:4px;color:var(--g);text-transform:uppercase;display:flex;align-items:center;gap:14px}
 .tag:before{content:"";width:36px;height:3px;background:var(--g)}
-h1{font-family:Archivo;font-weight:900;font-size:64px;line-height:1.02;letter-spacing:-2px;margin:18px 0 0}
+h1{font-family:Archivo;font-weight:900;font-size:54px;line-height:1.04;letter-spacing:-1.8px;margin:14px 0 10px}
 h1 em{font-style:normal;color:var(--r)}.d h1 em{color:var(--g)}
-.foot{position:absolute;left:100px;right:100px;bottom:40px;display:flex;justify-content:space-between;font-family:'IBM Plex Mono';font-size:14px;color:var(--m)}
-.d .foot{color:#8C97AB}.wm{font-family:Archivo;font-weight:900;font-size:20px;color:var(--n)}.d .wm{color:#fff}.wm i{font-style:normal;color:var(--r)}.d .wm i{color:var(--g)}
-.row{display:flex;gap:36px;margin-top:60px}
-.big{flex:1;padding:44px 40px;border-radius:24px;background:#fff;box-shadow:0 2px 0 var(--l)}
-.big .n{font-family:Archivo;font-weight:900;font-size:76px;letter-spacing:-3px;line-height:1}
-.big h3{font-size:26px;font-weight:700;margin:22px 0 6px}.big p{font-size:19px;color:var(--m);line-height:1.4}
-.ic{width:64px;height:64px;border-radius:18px;display:flex;align-items:center;justify-content:center;font-size:32px;margin-bottom:28px}
-.src{position:absolute;left:100px;bottom:80px;font-size:14px;color:var(--m)}
-.pill{display:inline-block;padding:8px 18px;border-radius:99px;font-weight:700;font-size:16px}
-table{width:100%;border-collapse:separate;border-spacing:0;font-size:22px;margin-top:50px;background:#fff;border-radius:20px;overflow:hidden}
-th{font-weight:700;text-align:left;padding:22px 28px;font-size:19px;color:var(--m);border-bottom:2px solid var(--l)}
-td{padding:22px 28px;border-bottom:1px solid var(--l)}tr:last-child td{border:0}
-.hl{background:var(--n);color:#fff!important;font-weight:700}th.hl{color:var(--g)!important}
-.y{color:var(--gr);font-weight:700}.x{color:#B8B0A0}
+.sub{font-size:21px;color:var(--m);max-width:1100px;line-height:1.4}.d .sub{color:#C3CBD8}
+.foot{position:absolute;left:90px;right:90px;bottom:30px;display:flex;justify-content:space-between;align-items:center;font-family:'IBM Plex Mono';font-size:13px;color:var(--m);border-top:1px solid var(--l);padding-top:14px}
+.d .foot{color:#8C97AB;border-color:var(--n3)}
+.wm{font-family:Archivo;font-weight:900;font-size:19px;color:var(--n)}.d .wm{color:#fff}.wm i{font-style:normal;color:var(--r)}.d .wm i{color:var(--g)}
+.card{background:#fff;border-radius:20px;padding:26px 28px;box-shadow:0 2px 0 var(--l)}
+.d .card{background:var(--n2);box-shadow:none}
+.card h3{font-size:22px;font-weight:700;line-height:1.2;margin-bottom:6px}.card p{font-size:17px;color:var(--m);line-height:1.4}.d .card p{color:#C3CBD8}
+.num{font-family:Archivo;font-weight:900;font-size:60px;letter-spacing:-2px;line-height:1}
+.ic{width:54px;height:54px;border-radius:15px;display:flex;align-items:center;justify-content:center;font-size:27px;flex:none}
+.pill{display:inline-block;padding:6px 16px;border-radius:99px;font-weight:700;font-size:15px}
+.cols{display:flex;gap:40px;margin-top:30px}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:18px}.g3{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}.g4{display:grid;grid-template-columns:repeat(4,1fr);gap:18px}
+.band{margin-top:24px;border-radius:18px;padding:20px 28px;display:flex;align-items:center;gap:20px;font-size:20px}
+.src{font-size:13px;color:var(--m);margin-top:14px}
+table{width:100%;border-collapse:separate;border-spacing:0;font-size:19px;background:#fff;border-radius:18px;overflow:hidden}
+th{font-weight:700;text-align:left;padding:16px 22px;font-size:16px;color:var(--m);border-bottom:2px solid var(--l)}
+td{padding:15px 22px;border-bottom:1px solid var(--l)}tr:last-child td{border:0}
+.hl{background:var(--n);color:#fff!important;font-weight:700}th.hl{color:var(--g)!important}.y{color:var(--gr);font-weight:700}.x{color:#B8B0A0}
+.row{display:flex;gap:18px;align-items:flex-start}
+.chk li{list-style:none;font-size:19px;padding:9px 0 9px 34px;position:relative;border-bottom:1px dashed var(--l)}.chk li:before{content:"✓";position:absolute;left:0;color:var(--gr);font-weight:900}
 </style></head><body>
 
-<!-- 1 -->
-<div class="s d" style="display:flex;align-items:center">
- <div style="flex:1">
-  <div class="tag">Scaler × Wispr · India Runs on Voice</div>
-  <div style="font-family:Archivo;font-weight:900;font-size:150px;letter-spacing:-7px;line-height:1;margin-top:30px">BolKhata<span style="color:var(--g)">.</span></div>
-  <div style="font-size:44px;font-weight:700;color:var(--g);margin-top:14px">Bolo. Khata likh jayega.</div>
-  <div style="font-size:26px;color:#C9D1DD;margin-top:16px;max-width:640px;line-height:1.35">The udhaar khata kirana shops keep by just speaking, in Hindi or Hinglish.</div>
+<svg width="0" height="0" style="position:absolute"><defs>
+<symbol id="mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+<symbol id="shop" viewBox="0 0 600 520">
+ <rect x="30" y="470" width="540" height="14" rx="7" fill="#1A2438"/>
+ <rect x="60" y="120" width="480" height="350" fill="#2B3956"/>
+ <path d="M40 70h520l-20 70H60z" fill="#D7A83D"/>
+ <path d="M40 140q32 34 64 0q32 34 64 0q32 34 64 0q32 34 64 0q32 34 64 0q32 34 64 0q32 34 64 0q32 34 64 0z" fill="#D84C38"/>
+ <rect x="170" y="20" width="260" height="56" rx="10" fill="#F5F0E4"/><text x="300" y="58" text-anchor="middle" font-family="Archivo" font-weight="900" font-size="30" fill="#202C43">KIRANA STORE</text>
+ <g fill="#3A4A6B"><rect x="85" y="190" width="430" height="8"/><rect x="85" y="260" width="430" height="8"/></g>
+ <rect x="95" y="150" width="34" height="40" rx="4" fill="#D84C38"/><rect x="135" y="160" width="30" height="30" rx="4" fill="#D7A83D"/><rect x="171" y="146" width="26" height="44" rx="4" fill="#26765C"/><rect x="203" y="156" width="40" height="34" rx="4" fill="#F5F0E4"/><rect x="380" y="150" width="34" height="40" rx="4" fill="#D7A83D"/><rect x="420" y="160" width="40" height="30" rx="4" fill="#D84C38"/><rect x="466" y="148" width="30" height="42" rx="4" fill="#F5F0E4"/>
+ <rect x="95" y="222" width="44" height="38" rx="4" fill="#F5F0E4"/><rect x="145" y="228" width="30" height="32" rx="4" fill="#26765C"/><rect x="390" y="224" width="36" height="36" rx="4" fill="#26765C"/><rect x="432" y="218" width="30" height="42" rx="4" fill="#D84C38"/><rect x="468" y="228" width="34" height="32" rx="4" fill="#D7A83D"/>
+ <circle cx="300" cy="250" r="44" fill="#C98B5E"/><path d="M256 240q44-60 88 0q-10-40-44-40t-44 40z" fill="#1A2438"/>
+ <path d="M282 262q18 14 36 0" stroke="#1A2438" stroke-width="4" fill="none" stroke-linecap="round"/><circle cx="285" cy="245" r="4" fill="#1A2438"/><circle cx="315" cy="245" r="4" fill="#1A2438"/>
+ <path d="M220 380q0-86 80-86t80 86z" fill="#F5F0E4"/>
+ <rect x="60" y="360" width="480" height="110" fill="#D7A83D"/><rect x="60" y="360" width="480" height="16" fill="#B88A2A"/>
+ <g transform="rotate(-8 422 355)"><rect x="390" y="300" width="64" height="110" rx="12" fill="#111827"/><rect x="397" y="310" width="50" height="86" rx="7" fill="#F5F0E4"/><circle cx="422" cy="378" r="11" fill="#202C43"/></g>
+ <rect x="110" y="316" width="46" height="46" rx="10" fill="#F5F0E4" opacity=".9"/><rect x="164" y="324" width="40" height="38" rx="10" fill="#F5F0E4" opacity=".9"/><circle cx="133" cy="340" r="9" fill="#D84C38"/><circle cx="184" cy="344" r="8" fill="#D7A83D"/>
+</symbol>
+<symbol id="book" viewBox="0 0 520 420">
+ <rect x="20" y="40" width="480" height="360" rx="16" fill="#8B2F22"/><rect x="40" y="30" width="440" height="350" rx="8" fill="#FBF6E9"/>
+ <line x1="260" y1="30" x2="260" y2="380" stroke="#E0D4B8" stroke-width="4"/>
+ <g stroke="#E6DECB" stroke-width="2"><line x1="60" y1="90" x2="240" y2="90"/><line x1="60" y1="140" x2="240" y2="140"/><line x1="60" y1="190" x2="240" y2="190"/><line x1="60" y1="240" x2="240" y2="240"/><line x1="60" y1="290" x2="240" y2="290"/><line x1="60" y1="340" x2="240" y2="340"/><line x1="280" y1="90" x2="460" y2="90"/><line x1="280" y1="140" x2="460" y2="140"/><line x1="280" y1="190" x2="460" y2="190"/><line x1="280" y1="240" x2="460" y2="240"/><line x1="280" y1="290" x2="460" y2="290"/><line x1="280" y1="340" x2="460" y2="340"/></g>
+ <g font-family="Hind" font-size="24" fill="#2B3956" font-weight="600"><text x="66" y="82">रमेश   250</text><text x="66" y="132">सुनीता  500</text><text x="66" y="182">मोहन   1500</text><text x="66" y="232">Suresh  -200</text><text x="66" y="282">प्रिया   300</text><text x="286" y="82">रमेश   ???</text><text x="286" y="132">Kamla  90</text><text x="286" y="232">मोहन   200</text></g>
+ <g stroke="#D84C38" stroke-width="4" stroke-linecap="round"><line x1="150" y1="172" x2="236" y2="186"/><line x1="380" y1="74" x2="440" y2="88"/><line x1="290" y1="166" x2="440" y2="190"/></g>
+ <path d="M300 310q30-40 60 0t60 0" stroke="#D84C38" stroke-width="4" fill="none"/>
+ <circle cx="440" cy="270" r="26" fill="none" stroke="#D84C38" stroke-width="4"/><text x="440" y="280" text-anchor="middle" font-family="Archivo" font-weight="900" font-size="28" fill="#D84C38">?</text>
+</symbol>
+</defs></svg>
+
+<!-- 1 TITLE -->
+<div class="s d" style="padding-top:80px">
+ <div style="display:flex;align-items:center;gap:40px">
+  <div style="flex:1">
+   <div class="tag">Scaler × Wispr · India Runs on Voice · Finale</div>
+   <div style="font-family:Archivo;font-weight:900;font-size:136px;letter-spacing:-6px;line-height:1;margin-top:26px">BolKhata<span style="color:var(--g)">.</span></div>
+   <div style="font-size:40px;font-weight:700;color:var(--g);margin-top:10px">Bolo. Khata likh jayega.</div>
+   <div style="font-size:24px;color:#C3CBD8;margin-top:14px;line-height:1.4;max-width:660px">A voice-first udhaar ledger for India's kirana shops. Speak a credit or repayment in Hindi or Hinglish. BolKhata confirms, saves and speaks back the balance.</div>
+  </div>
+  <div style="width:600px;position:relative">
+   <svg width="600" height="520"><use href="#shop"/></svg>
+   <div style="position:absolute;left:-30px;top:150px;background:#fff;color:var(--n);padding:14px 20px;border-radius:18px 18px 18px 4px;font-weight:700;font-size:19px;box-shadow:0 10px 30px rgba(0,0,0,.3)">🎙 "Ramesh ko 250 udhaar"</div>
+   <div style="position:absolute;right:-10px;top:250px;background:var(--gr);color:#fff;padding:12px 18px;border-radius:18px 18px 4px 18px;font-weight:700;font-size:17px;box-shadow:0 10px 30px rgba(0,0,0,.3)">✓ Saved · Total ₹750</div>
+  </div>
  </div>
- <div style="width:380px;height:380px;margin-right:60px;border-radius:50%;background:var(--n2);display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 30px rgba(215,168,61,.08),0 0 0 60px rgba(215,168,61,.05)">
-  <div style="width:200px;height:200px;border-radius:50%;background:var(--g);display:flex;align-items:center;justify-content:center">
-   <svg width="90" height="90" viewBox="0 0 24 24" fill="none" stroke="#202C43" stroke-width="2.2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></div></div>
- <div class="foot"><span>Finale · 13 Dec 2026</span><span>bolkhata.ankitjha1405.tech</span></div>
+ <div class="g4" style="margin-top:26px">
+  <div class="card" style="padding:18px 22px"><b style="color:var(--g)">हिंदी + Hinglish</b><p>Speak the way you talk</p></div>
+  <div class="card" style="padding:18px 22px"><b style="color:var(--g)">"Haan" to save</b><p>Nothing saved silently</p></div>
+  <div class="card" style="padding:18px 22px"><b style="color:var(--g)">₹0 per entry</b><p>No paid AI, no API key</p></div>
+  <div class="card" style="padding:18px 22px"><b style="color:var(--g)">Live today</b><p>bolkhata.ankitjha1405.tech</p></div>
+ </div>
+ <div class="foot"><span>Ankit Kumar Jha · 13 Dec 2026</span><span>01</span></div>
 </div>
 
-<!-- 2 -->
+<!-- 2 PROBLEM -->
 <div class="s"><div class="tag">01 · The problem</div>
-<h1>Udhaar runs the kirana.<br>It still lives on <em>paper.</em></h1>
-<div class="row">
- <div class="big"><div class="ic" style="background:#F6DCD6">⏱️</div><h3>No time to type</h3><p>Entries happen mid-rush, one hand on the goods.</p></div>
- <div class="big"><div class="ic" style="background:#F6DCD6">💸</div><h3>Missed entry = lost money</h3><p>Or an argument with a regular customer.</p></div>
- <div class="big"><div class="ic" style="background:#F6DCD6">🔤</div><h3>Apps assume typing</h3><p>English forms. Shopkeepers think in Hindi.</p></div>
-</div><div class="foot"><span>02</span><span class="wm">BolKhata<i>.</i></span></div></div>
-
-<!-- 3 -->
-<div class="s"><div class="tag">02 · User &amp; market</div>
-<h1>Built for the Hindi-speaking<br>kirana owner.</h1>
-<div class="row">
- <div class="big" style="background:var(--n);color:#fff"><div class="n" style="color:var(--g)">12–15M</div><h3>kirana stores in India</h3><p style="color:#C9D1DD">Every one gives udhaar to regulars.</p></div>
- <div class="big"><div class="n">10M</div><h3>already use a digital khata</h3><p>Khatabook monthly merchants. Demand is proven.</p></div>
- <div class="big"><div class="n" style="font-size:56px;padding:10px 0">Next →</div><h3>chemists, dairies, small shops</h3><p>Anyone who sells on credit.</p></div>
-</div>
-<div class="src">Sources: Redseer via IANS (Sep 2024) · Invest India · Business Standard (Jan 2022)</div>
-<div class="foot"><span>03</span><span class="wm">BolKhata<i>.</i></span></div></div>
-
-<!-- 4 -->
-<div class="s d" style="display:flex;gap:90px;align-items:center">
- <div style="flex:1"><div class="tag">03 · The solution</div>
-  <h1 style="font-size:72px">Just say it.<br><em>BolKhata</em> writes<br>the khata.</h1>
-  <div style="display:flex;gap:14px;margin-top:44px"><span class="pill" style="background:var(--n2)">🎙 Speak</span><span class="pill" style="background:var(--n2)">✅ Say "haan"</span><span class="pill" style="background:var(--n2)">🔊 Hear balance</span></div>
+<h1>Udhaar runs the kirana. It still lives on <em>paper.</em></h1>
+<p class="sub">Credit to regular customers is how neighbourhood shops keep loyalty. The record of that credit is a notebook, kept mid-rush, by memory.</p>
+<div class="cols">
+ <div style="flex:1;display:flex;flex-direction:column;gap:16px">
+  <div class="card row"><div class="ic" style="background:var(--r2)">⏱️</div><div><h3>No time to write or type</h3><p>Entries happen at the counter with a queue waiting and one hand on the goods.</p></div></div>
+  <div class="card row"><div class="ic" style="background:var(--r2)">💸</div><div><h3>A missed entry is lost money</h3><p>Forgotten or wrong amounts are never collected, or turn into an argument with a regular.</p></div></div>
+  <div class="card row"><div class="ic" style="background:var(--r2)">🔤</div><div><h3>Apps assume typing in English</h3><p>Ledger apps are forms and menus. Many shopkeepers think, count and talk in Hindi.</p></div></div>
  </div>
- <div style="width:440px;height:760px;border-radius:52px;background:#111827;padding:16px;box-shadow:0 30px 80px rgba(0,0,0,.4)">
-  <div style="height:100%;border-radius:40px;background:var(--p);padding:40px 22px;display:flex;flex-direction:column;gap:14px;font-size:19px;color:var(--n)">
-   <div style="font-family:Archivo;font-weight:900;font-size:24px;text-align:center;margin-bottom:10px">BolKhata<span style="color:var(--r)">.</span></div>
-   <div style="background:#fff;padding:14px 18px;border-radius:18px 18px 18px 4px;max-width:85%">Namaste! Aaj kya entry karni hai?</div>
-   <div style="background:var(--g);padding:14px 18px;border-radius:18px 18px 4px 18px;max-width:85%;align-self:flex-end;font-weight:600">Ramesh ko 250 rupaye ka samaan udhaar diya</div>
-   <div style="background:#fff;padding:14px 18px;border-radius:18px 18px 18px 4px;max-width:85%">Ramesh Kumar ke khate mein ₹250 jod doon?</div>
-   <div style="background:var(--g);padding:14px 18px;border-radius:18px 18px 4px 18px;align-self:flex-end;font-weight:600">Haan</div>
-   <div style="background:var(--gr);color:#fff;padding:14px 18px;border-radius:18px 18px 18px 4px;max-width:85%;font-weight:600">Ho gaya! Total udhaar ab ₹750</div>
-   <div style="margin-top:auto;align-self:center;width:84px;height:84px;border-radius:50%;background:var(--n);display:flex;align-items:center;justify-content:center"><svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="#D7A83D" stroke-width="2.2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></div>
+ <div style="width:600px;background:#fff;border-radius:24px;padding:22px 26px;box-shadow:0 2px 0 var(--l)">
+  <div style="font-family:'IBM Plex Mono';font-size:14px;color:var(--m);letter-spacing:2px;margin-bottom:8px">TODAY: THE BAHI-KHATA</div>
+  <svg width="548" height="380" viewBox="0 0 520 420"><use href="#book"/></svg>
+ </div>
+</div>
+<div class="band" style="background:var(--n);color:#fff"><span class="pill" style="background:var(--r);color:#fff">The gap</span>Shopkeepers already <b style="color:var(--g)">&nbsp;speak&nbsp;</b> every entry out loud. Nothing captures it.</div>
+<div class="foot"><span>Problem &amp; market</span><span class="wm">BolKhata<i>.</i></span></div></div>
+
+<!-- 3 USER & MARKET -->
+<div class="s"><div class="tag">02 · User &amp; market</div>
+<h1>Our user is the <em>Hindi-speaking</em> kirana owner.</h1>
+<div class="cols" style="margin-top:24px">
+ <div style="width:560px" class="card">
+  <div style="display:flex;gap:22px;align-items:center">
+   <svg width="120" height="120" viewBox="0 0 120 120" style="flex:none"><circle cx="60" cy="60" r="60" fill="#F3E3BC"/><circle cx="60" cy="52" r="24" fill="#C98B5E"/><path d="M36 48q24-36 48 0q-4-22-24-22t-24 22z" fill="#1A2438"/><path d="M50 60q10 8 20 0" stroke="#1A2438" stroke-width="3" fill="none"/><path d="M22 116q0-38 38-38t38 38z" fill="#202C43"/></svg>
+   <div><div class="pill" style="background:var(--g2);color:#8A6418">Persona · illustrative</div><h3 style="font-size:28px;margin-top:8px">The counter owner</h3><p>40s, runs the shop with family, gives udhaar to dozens of regular households.</p></div>
+  </div>
+  <ul class="chk" style="margin-top:16px">
+   <li>Keeps a paper bahi-khata today</li><li>Talks to customers in Hindi / Hinglish</li><li>Has a smartphone, uses WhatsApp daily</li><li>Not comfortable typing long forms</li>
+  </ul>
+ </div>
+ <div style="flex:1;display:flex;flex-direction:column;gap:18px">
+  <div class="g2">
+   <div class="card" style="background:var(--n);color:#fff"><div class="num" style="color:var(--g)">12–15M</div><h3 style="margin-top:12px">kirana stores in India</h3><p style="color:#C3CBD8">Redseer 2024: 15M+ · Invest India: ~13M</p></div>
+   <div class="card"><div class="num">10M</div><h3 style="margin-top:12px">monthly merchants on Khatabook</h3><p>Shops already want a digital khata (2022)</p></div>
+  </div>
+  <div class="card">
+   <h3>Who comes next</h3>
+   <div style="display:flex;gap:12px;margin-top:12px;flex-wrap:wrap">
+    <span class="pill" style="background:var(--gr2);color:var(--gr)">① Hindi-belt kirana</span><span class="pill" style="background:var(--g2);color:#8A6418">② Chemists &amp; dairies</span><span class="pill" style="background:var(--r2);color:var(--r)">③ Any shop selling on credit</span><span class="pill" style="background:#E3E7EF;color:var(--n)">④ More Indian languages</span>
+   </div>
+  </div>
+  <div class="card row" style="background:var(--g2);box-shadow:none"><div class="ic" style="background:#fff">🗣️</div><div><h3>Why voice fits this user</h3><p>They already say every entry out loud to the customer. We just listen.</p></div></div>
+ </div>
+</div>
+<div class="src">Sources: Redseer Strategy Consultants via IANS (Sep 2024) · Invest India, "Modernization of kirana stores" · Business Standard (Jan 2022)</div>
+<div class="foot"><span>Problem &amp; market</span><span class="wm">BolKhata<i>.</i></span></div></div>
+
+<!-- 4 SOLUTION -->
+<div class="s d"><div class="tag">03 · The solution</div>
+<div style="display:flex;gap:70px;align-items:center;margin-top:6px">
+ <div style="flex:1">
+  <h1 style="font-size:62px">Just say it.<br><em>BolKhata</em> writes the khata.</h1>
+  <div style="display:flex;flex-direction:column;gap:16px;margin-top:30px">
+   <div class="card row"><div class="ic" style="background:var(--g);color:var(--n);font-family:Archivo;font-weight:900">1</div><div><h3>Speak naturally</h3><p>"Ramesh ko 250 rupaye ka samaan udhaar diya". Hindi, Hinglish, number words, all fine.</p></div></div>
+   <div class="card row"><div class="ic" style="background:var(--g);color:var(--n);font-family:Archivo;font-weight:900">2</div><div><h3>It reads back, you say "haan"</h3><p>Nothing is saved without your confirmation. "Nahi" throws it away.</p></div></div>
+   <div class="card row"><div class="ic" style="background:var(--g);color:var(--n);font-family:Archivo;font-weight:900">3</div><div><h3>Hear the new balance</h3><p>Ledger and dashboard update instantly. WhatsApp receipt is one tap away.</p></div></div>
+  </div>
+ </div>
+ <div style="width:420px;height:700px;border-radius:50px;background:#0E1525;padding:15px;box-shadow:0 30px 80px rgba(0,0,0,.45);flex:none">
+  <div style="height:100%;border-radius:38px;background:var(--p);padding:30px 20px;display:flex;flex-direction:column;gap:12px;font-size:18px;color:var(--n)">
+   <div style="font-family:Archivo;font-weight:900;font-size:24px;text-align:center;margin-bottom:6px">BolKhata<span style="color:var(--r)">.</span></div>
+   <div style="background:#fff;padding:12px 16px;border-radius:16px 16px 16px 4px;max-width:85%">Namaste! Aaj kya entry karni hai?</div>
+   <div style="background:var(--g);padding:12px 16px;border-radius:16px 16px 4px 16px;max-width:85%;align-self:flex-end;font-weight:600">Ramesh ko 250 rupaye ka samaan udhaar diya</div>
+   <div style="background:#fff;padding:12px 16px;border-radius:16px 16px 16px 4px;max-width:88%">Ramesh Kumar ke khate mein <b>₹250</b> jod doon?</div>
+   <div style="background:var(--g);padding:12px 16px;border-radius:16px 16px 4px 16px;align-self:flex-end;font-weight:600">Haan</div>
+   <div style="background:var(--gr);color:#fff;padding:12px 16px;border-radius:16px 16px 16px 4px;max-width:88%;font-weight:600">Ho gaya! Ramesh ka total udhaar ab ₹750</div>
+   <div style="background:#fff;border-radius:14px;padding:12px 16px;display:flex;justify-content:space-between;font-size:16px"><span>Ramesh Kumar</span><b style="color:var(--r)">₹750 due</b></div>
+   <div style="margin-top:auto;align-self:center;width:80px;height:80px;border-radius:50%;background:var(--n);color:var(--g);display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 12px rgba(215,168,61,.25)"><svg width="36" height="36"><use href="#mic"/></svg></div>
   </div></div>
- <div class="foot"><span>04 · Live demo next</span><span class="wm">BolKhata<i>.</i></span></div></div>
-
-<!-- 5 -->
-<div class="s"><div class="tag">04 · Competitive edge</div>
-<h1>Fast as paper. Smart as an app.</h1>
-<table><tr><th></th><th>Paper bahi</th><th>Khatabook / OkCredit</th><th class="hl">BolKhata</th></tr>
-<tr><td>Entry at the counter</td><td>Fast</td><td class="x">Slow, typing</td><td class="hl">⚡ One sentence</td></tr>
-<tr><td>Hindi / Hinglish voice</td><td class="x">✕</td><td class="x">✕</td><td class="hl">✓</td></tr>
-<tr><td>No typing / literacy needed</td><td class="x">✕</td><td class="x">✕</td><td class="hl">✓</td></tr>
-<tr><td>Auto balance + WhatsApp reminder</td><td class="x">✕</td><td class="y">✓</td><td class="hl">✓</td></tr>
-<tr><td>Cost per entry</td><td>₹0</td><td>₹0</td><td class="hl">₹0 · no paid AI</td></tr></table>
-<div style="margin-top:34px;font-size:22px"><span class="pill" style="background:var(--r);color:#fff;margin-right:14px">Hard to copy</span>Learns each shop's names &amp; items · trust built door to door</div>
-<div class="foot"><span>05</span><span class="wm">BolKhata<i>.</i></span></div></div>
-
-<!-- 6 -->
-<div class="s"><div class="tag">05 · Adoption plan</div>
-<h1>One neighbourhood first.</h1>
-<div class="row" style="align-items:stretch">
- <div class="big" style="border-top:8px solid var(--gr)"><span class="pill" style="background:#DCEDE6;color:var(--gr)">Step 1</span><div class="n" style="margin-top:24px">50–100</div><h3>shops, set up in person</h3><p>Load their customers, watch real use for 2 weeks.</p></div>
- <div class="big" style="border-top:8px solid var(--gr)"><span class="pill" style="background:#DCEDE6;color:var(--gr)">Step 2</span><div class="n" style="margin-top:24px">&gt;50%</div><h3>entries by voice</h3><p>Target. Track corrections and 30-day retention.</p></div>
- <div class="big" style="border-top:8px solid var(--gr)"><span class="pill" style="background:#DCEDE6;color:var(--gr)">Step 3</span><div class="n" style="margin-top:24px;font-size:60px;padding:8px 0">Referrals</div><h3>shop to shop</h3><p>Via distributors and Hindi demo videos.</p></div>
 </div>
-<div class="src">Targets, not results. Pilot not started yet.</div>
-<div class="foot"><span>06</span><span class="wm">BolKhata<i>.</i></span></div></div>
+<div class="foot"><span>Live demo follows this slide</span><span class="wm">BolKhata<i>.</i></span></div></div>
 
-<!-- 7 -->
-<div class="s"><div class="tag">06 · Technical depth</div>
+<!-- 5 FEATURES -->
+<div class="s"><div class="tag">04 · What it can do today</div>
+<h1>Talks like a real shop. <em>All working, live.</em></h1>
+<p class="sub">Everything below runs in the live app with no paid AI service behind it.</p>
+<div class="g4" style="margin-top:28px">
+ <div class="card"><div class="ic" style="background:var(--g2)">🗣️</div><h3 style="margin-top:14px">Many entries, one breath</h3><p>"Mohan ko 200, Suresh ne 500 diye" → one confirm, 2 entries</p></div>
+ <div class="card"><div class="ic" style="background:var(--g2)">↩️</div><h3 style="margin-top:14px">Self-correction</h3><p>"500… nahi nahi, 300" saves ₹300</p></div>
+ <div class="card"><div class="ic" style="background:var(--g2)">🛒</div><h3 style="margin-top:14px">Items, not just money</h3><p>"2 kilo cheeni aur ek Parle-G, 140" is stored item by item</p></div>
+ <div class="card"><div class="ic" style="background:var(--g2)">💬</div><h3 style="margin-top:14px">WhatsApp reminder</h3><p>"Sunita ko yaad dilao" → ready Hindi message + receipts</p></div>
+ <div class="card"><div class="ic" style="background:var(--gr2)">🙌</div><h3 style="margin-top:14px">Hands-free</h3><p>Say "Bol Khata, Ramesh ko 200 udhaar". No tap needed</p></div>
+ <div class="card"><div class="ic" style="background:var(--gr2)">📊</div><h3 style="margin-top:14px">Closing summary</h3><p>"Aaj ka hisaab batao" speaks today's totals and biggest due</p></div>
+ <div class="card"><div class="ic" style="background:var(--gr2)">🚩</div><h3 style="margin-top:14px">Risk flag</h3><p>Warns before more credit if dues cross ₹1,000 with no payment in 30 days</p></div>
+ <div class="card"><div class="ic" style="background:var(--gr2)">📶</div><h3 style="margin-top:14px">Works offline</h3><p>Entries spoken without internet are queued and replayed</p></div>
+</div>
+<div class="band" style="background:var(--n);color:#fff"><span class="pill" style="background:var(--g);color:var(--n)">Plus</span>Learns your shop: say the right name once, and "remix" means Ramesh next time.</div>
+<div class="foot"><span>Technical depth</span><span class="wm">BolKhata<i>.</i></span></div></div>
+
+<!-- 6 COMPETITION -->
+<div class="s"><div class="tag">05 · Competitive edge</div>
+<h1>Fast as paper. <em>Smart as an app.</em></h1>
+<div class="cols" style="margin-top:24px">
+ <div style="flex:1.35">
+  <table><tr><th>How shops keep udhaar today</th><th>Paper bahi</th><th>Khatabook / OkCredit</th><th class="hl">BolKhata</th></tr>
+  <tr><td>Speed at the counter</td><td>Fast</td><td class="x">Slow, typing</td><td class="hl">⚡ One sentence</td></tr>
+  <tr><td>Hindi / Hinglish voice entry</td><td class="x">✕</td><td class="x">✕</td><td class="hl">✓</td></tr>
+  <tr><td>No typing needed</td><td class="y">✓</td><td class="x">✕</td><td class="hl">✓</td></tr>
+  <tr><td>Auto balance &amp; totals</td><td class="x">✕</td><td class="y">✓</td><td class="hl">✓</td></tr>
+  <tr><td>WhatsApp reminders</td><td class="x">✕</td><td class="y">✓</td><td class="hl">✓</td></tr>
+  <tr><td>Confirm before save</td><td class="x">✕</td><td class="x">Form</td><td class="hl">✓ Spoken "haan"</td></tr>
+  <tr><td>Cost per entry</td><td>₹0</td><td>₹0</td><td class="hl">₹0, no paid AI</td></tr></table>
+ </div>
+ <div style="flex:1;display:flex;flex-direction:column;gap:16px">
+  <div style="font-family:'IBM Plex Mono';font-size:14px;letter-spacing:2px;color:var(--m)">WHY IT'S HARD TO COPY</div>
+  <div class="card row"><div class="ic" style="background:var(--gr2)">🧠</div><div><h3>Data</h3><p>Each shop teaches it its own names, items and misheard words.</p></div></div>
+  <div class="card row"><div class="ic" style="background:var(--g2)">🤝</div><div><h3>Trust</h3><p>A money tool that never saves without "haan". Earned one shop at a time.</p></div></div>
+  <div class="card row"><div class="ic" style="background:var(--r2)">🚚</div><div><h3>Distribution</h3><p>Door-to-door setup, then distributors who already visit every shop.</p></div></div>
+ </div>
+</div>
+<div class="foot"><span>Competitive edge &amp; adoption</span><span class="wm">BolKhata<i>.</i></span></div></div>
+
+<!-- 7 ADOPTION -->
+<div class="s"><div class="tag">06 · Adoption plan</div>
+<h1>One neighbourhood first, then <em>shop to shop.</em></h1>
+<div style="position:relative;margin-top:36px">
+ <div style="position:absolute;left:60px;right:60px;top:34px;height:6px;background:linear-gradient(90deg,var(--gr),var(--g),var(--r));border-radius:3px"></div>
+ <div class="g3" style="gap:30px;position:relative">
+  <div><div style="width:74px;height:74px;border-radius:50%;background:var(--gr);color:#fff;font-family:Archivo;font-weight:900;font-size:30px;display:flex;align-items:center;justify-content:center;margin-left:24px;border:6px solid var(--p)">1</div>
+   <div class="card" style="margin-top:18px;border-top:6px solid var(--gr)"><span class="pill" style="background:var(--gr2);color:var(--gr)">Month 1–2 · Pilot</span><div class="num" style="margin-top:16px">50–100</div><h3 style="margin-top:6px">shops in one area</h3><p>Install in person, load existing customers, sit at the counter and fix what breaks.</p></div></div>
+  <div><div style="width:74px;height:74px;border-radius:50%;background:var(--g);color:var(--n);font-family:Archivo;font-weight:900;font-size:30px;display:flex;align-items:center;justify-content:center;margin-left:24px;border:6px solid var(--p)">2</div>
+   <div class="card" style="margin-top:18px;border-top:6px solid var(--g)"><span class="pill" style="background:var(--g2);color:#8A6418">Month 3 · Prove it</span><div class="num" style="margin-top:16px">&gt;50%</div><h3 style="margin-top:6px">entries spoken, not written</h3><p>Track voice vs corrected entries and whether shops still use it after 30 days.</p></div></div>
+  <div><div style="width:74px;height:74px;border-radius:50%;background:var(--r);color:#fff;font-family:Archivo;font-weight:900;font-size:30px;display:flex;align-items:center;justify-content:center;margin-left:24px;border:6px solid var(--p)">3</div>
+   <div class="card" style="margin-top:18px;border-top:6px solid var(--r)"><span class="pill" style="background:var(--r2);color:var(--r)">Month 4+ · Grow</span><div class="num" style="margin-top:16px;font-size:50px;padding:5px 0">Referral</div><h3 style="margin-top:6px">through distributors</h3><p>Shopkeeper referrals, FMCG distributors, short Hindi demo videos, then new languages.</p></div></div>
+ </div>
+</div>
+<div class="band" style="background:var(--g2)"><span class="pill" style="background:var(--n);color:#fff">Honest note</span>These are targets. The pilot has not started yet; the app is live and ready for it.</div>
+<div class="foot"><span>Competitive edge &amp; adoption</span><span class="wm">BolKhata<i>.</i></span></div></div>
+
+<!-- 8 ARCHITECTURE -->
+<div class="s"><div class="tag">07 · Technical depth</div>
 <h1>Not a chatbot. Our own <em>Hinglish engine.</em></h1>
-<div style="display:flex;align-items:center;gap:14px;margin-top:56px">
- <div class="big" style="text-align:center;padding:30px 16px"><div style="font-size:40px">🎙</div><h3 style="font-size:21px;margin-top:10px">Chrome speech</h3><p style="font-size:16px">top-5 guesses</p></div><b style="color:var(--g);font-size:34px">→</b>
- <div class="big" style="text-align:center;padding:30px 16px;background:var(--n);color:#fff;flex:1.3"><div style="font-size:40px">🧠</div><h3 style="font-size:21px;margin-top:10px">Own parser</h3><p style="font-size:16px;color:var(--g)">built by us</p></div><b style="color:var(--g);font-size:34px">→</b>
- <div class="big" style="text-align:center;padding:30px 16px"><div style="font-size:40px">✅</div><h3 style="font-size:21px;margin-top:10px">"Haan" confirm</h3><p style="font-size:16px">no silent saves</p></div><b style="color:var(--g);font-size:34px">→</b>
- <div class="big" style="text-align:center;padding:30px 16px"><div style="font-size:40px">💾</div><h3 style="font-size:21px;margin-top:10px">Atomic save</h3><p style="font-size:16px">FastAPI + SQL</p></div><b style="color:var(--g);font-size:34px">→</b>
- <div class="big" style="text-align:center;padding:30px 16px"><div style="font-size:40px">🔊</div><h3 style="font-size:21px;margin-top:10px">Speaks back</h3><p style="font-size:16px">new balance</p></div>
+<div class="cols" style="margin-top:22px;align-items:stretch">
+ <div style="flex:1.5" class="card">
+  <div style="font-family:'IBM Plex Mono';font-size:14px;letter-spacing:2px;color:var(--m)">ONE ENTRY, END TO END</div>
+  <div style="display:flex;align-items:center;gap:10px;margin-top:20px">
+   <div style="flex:1;border:2px solid var(--n);border-radius:14px;padding:16px 10px;text-align:center"><div style="font-size:30px">🎙</div><b>Browser speech</b><p style="font-size:14px">hi-IN, top-5 guesses</p></div><b style="color:var(--g);font-size:28px">→</b>
+   <div style="flex:1.2;background:var(--n);color:#fff;border-radius:14px;padding:16px 10px;text-align:center"><div style="font-size:30px">🧠</div><b>Our parser</b><p style="font-size:14px;color:var(--g)">built by us</p></div><b style="color:var(--g);font-size:28px">→</b>
+   <div style="flex:1;border:2px solid var(--n);border-radius:14px;padding:16px 10px;text-align:center"><div style="font-size:30px">✅</div><b>"Haan"</b><p style="font-size:14px">confirm</p></div><b style="color:var(--g);font-size:28px">→</b>
+   <div style="flex:1;border:2px solid var(--n);border-radius:14px;padding:16px 10px;text-align:center"><div style="font-size:30px">💾</div><b>Atomic save</b><p style="font-size:14px">FastAPI + SQL</p></div><b style="color:var(--g);font-size:28px">→</b>
+   <div style="flex:1;border:2px solid var(--n);border-radius:14px;padding:16px 10px;text-align:center"><div style="font-size:30px">🔊</div><b>Speaks back</b><p style="font-size:14px">new balance</p></div>
+  </div>
+  <div class="g3" style="margin-top:22px;gap:12px;font-size:17px">
+   <div style="background:var(--p);border-radius:12px;padding:14px 16px"><b>"dedh hazaar"</b> → ₹1,500</div>
+   <div style="background:var(--p);border-radius:12px;padding:14px 16px"><b>सुनीता को पांच सौ</b> → ₹500</div>
+   <div style="background:var(--p);border-radius:12px;padding:14px 16px"><b>Two "Ramesh"</b> → asks which</div>
+   <div style="background:var(--p);border-radius:12px;padding:14px 16px"><b>New name</b> → asks first</div>
+   <div style="background:var(--p);border-radius:12px;padding:14px 16px"><b>Same entry, 5 min</b> → warns</div>
+   <div style="background:var(--p);border-radius:12px;padding:14px 16px"><b>Double tap</b> → saved once</div>
+  </div>
+ </div>
+ <div style="flex:1;display:flex;flex-direction:column;gap:16px">
+  <div class="card" style="background:var(--n);color:#fff"><h3 style="color:var(--g)">Built by us</h3><ul class="chk" style="margin-top:6px">
+   <li style="border-color:var(--n3);font-size:17px">Hindi/Hinglish parser &amp; number words</li><li style="border-color:var(--n3);font-size:17px">Dialogue, confirm &amp; correction logic</li><li style="border-color:var(--n3);font-size:17px">Name matching that learns per shop</li><li style="border-color:var(--n3);font-size:17px">Ledger API, login, offline queue</li></ul></div>
+  <div class="card"><h3>Off-the-shelf</h3><p>Browser speech-to-text and text-to-speech only. Swappable.</p></div>
+  <div class="card row" style="padding:18px 22px"><div class="ic" style="background:var(--gr2)">🧪</div><div><h3 style="font-size:19px">Tested</h3><p>Parser + flow test suite (pytest)</p></div></div>
+ </div>
 </div>
-<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:20px;margin-top:44px;font-size:23px">
- <div style="background:#fff;border-radius:16px;padding:24px 28px"><b>"dedh hazaar"</b> → ₹1,500</div><div style="background:#fff;border-radius:16px;padding:24px 28px"><b>3 entries</b> in one breath</div><div style="background:#fff;border-radius:16px;padding:24px 28px"><b>"500… nahi, 300"</b> → 300</div>
- <div style="background:#fff;border-radius:16px;padding:24px 28px"><b>"remix"</b> → learns Ramesh</div><div style="background:#fff;border-radius:16px;padding:24px 28px"><b>Duplicate &amp; risk</b> warnings</div><div style="background:#fff;border-radius:16px;padding:24px 28px"><b>Offline</b> queue, replays later</div>
-</div>
-<div class="foot"><span>07</span><span class="wm">BolKhata<i>.</i></span></div></div>
+<div class="foot"><span>Technical depth</span><span class="wm">BolKhata<i>.</i></span></div></div>
 
-<!-- 8 -->
-<div class="s"><div class="tag">07 · Risks</div>
-<h1>What could break it, and our plan B.</h1>
-<div style="display:grid;grid-template-columns:1fr 1fr;gap:22px;margin-top:50px">
- <div class="big" style="padding:28px 32px;display:flex;gap:22px"><span style="font-size:34px">🎧</span><div><h3 style="margin:0 0 6px">Speech mishears / goes down</h3><p>Nothing saves without "haan". Typing does the same job. Can swap to Whisper.</p></div></div>
- <div class="big" style="padding:28px 32px;display:flex;gap:22px"><span style="font-size:34px">💰</span><div><h3 style="margin:0 0 6px">API cost at scale</h3><p>No paid AI. Browser speech + own parser = ₹0 per entry.</p></div></div>
- <div class="big" style="padding:28px 32px;display:flex;gap:22px"><span style="font-size:34px">🔢</span><div><h3 style="margin:0 0 6px">Wrong amount saved</h3><p>Read-back, ₹10L cap, duplicate check, balance computed on server.</p></div></div>
- <div class="big" style="padding:28px 32px;display:flex;gap:22px"><span style="font-size:34px">🔒</span><div><h3 style="margin:0 0 6px">Consent &amp; privacy</h3><p>Phone + PIN login, per-shop data. Reminders only when shop chooses.</p></div></div>
+<!-- 9 RISKS -->
+<div class="s"><div class="tag">08 · Risks</div>
+<h1>What could break it, and <em>our plan B.</em></h1>
+<div class="g3" style="margin-top:30px">
+ <div class="card"><div class="row" style="align-items:center"><div class="ic" style="background:var(--r2)">🎧</div><h3>Speech mishears or goes down</h3></div><p style="margin-top:12px"><b style="color:var(--gr)">Plan B:</b> nothing saves without "haan"; typing and tap buttons run the same flow; can swap to Whisper.</p></div>
+ <div class="card"><div class="row" style="align-items:center"><div class="ic" style="background:var(--r2)">💰</div><h3>API cost at scale</h3></div><p style="margin-top:12px"><b style="color:var(--gr)">Plan B:</b> no paid AI today. Browser speech + our own parser = ₹0 per entry.</p></div>
+ <div class="card"><div class="row" style="align-items:center"><div class="ic" style="background:var(--r2)">🔢</div><h3>Wrong amount saved</h3></div><p style="margin-top:12px"><b style="color:var(--gr)">Plan B:</b> spoken read-back, ₹10 lakh cap, duplicate check, balance computed on server.</p></div>
+ <div class="card"><div class="row" style="align-items:center"><div class="ic" style="background:var(--r2)">🔒</div><h3>Consent &amp; privacy</h3></div><p style="margin-top:12px"><b style="color:var(--gr)">Plan B:</b> phone + PIN login, data per shop, PIN locks after 5 wrong tries. Reminders only when shop chooses.</p></div>
+ <div class="card"><div class="row" style="align-items:center"><div class="ic" style="background:var(--r2)">📢</div><h3>Noisy shop floor</h3></div><p style="margin-top:12px"><b style="color:var(--gr)">Plan B:</b> top-5 guesses ranked against your customer list; asks again instead of guessing.</p></div>
+ <div class="card"><div class="row" style="align-items:center"><div class="ic" style="background:var(--r2)">🌐</div><h3>Chrome-only today</h3></div><p style="margin-top:12px"><b style="color:var(--gr)">Plan B:</b> installable app now; next an on-device speech model for any phone.</p></div>
 </div>
-<div class="foot"><span>08</span><span class="wm">BolKhata<i>.</i></span></div></div>
+<div class="band" style="background:var(--n);color:#fff"><span class="pill" style="background:var(--g);color:var(--n)">Principle</span>For a money tool, a missed entry is better than a wrong one. Every fallback follows that.</div>
+<div class="foot"><span>Risks &amp; challenges</span><span class="wm">BolKhata<i>.</i></span></div></div>
 
-<!-- 9 -->
-<div class="s d"><div class="tag">08 · Honest gaps</div>
-<h1>What we <em>don't know</em> yet.</h1>
-<div style="display:grid;grid-template-columns:1fr 1fr;gap:26px;margin-top:60px">
- <div style="background:var(--n2);border-radius:22px;padding:34px;font-size:25px;line-height:1.35"><div style="font-family:Archivo;font-weight:900;font-size:44px;color:var(--g)">?</div>Accuracy in a real, noisy shop</div>
- <div style="background:var(--n2);border-radius:22px;padding:34px;font-size:25px;line-height:1.35"><div style="font-family:Archivo;font-weight:900;font-size:44px;color:var(--g)">?</div>Will shopkeepers trust voice over paper?</div>
- <div style="background:var(--n2);border-radius:22px;padding:34px;font-size:25px;line-height:1.35"><div style="font-family:Archivo;font-weight:900;font-size:44px;color:var(--g)">?</div>Who pays: the shop or the distributor?</div>
- <div style="background:var(--n2);border-radius:22px;padding:34px;font-size:25px;line-height:1.35"><div style="font-family:Archivo;font-weight:900;font-size:44px;color:var(--g)">?</div>Dialects beyond Hindi / Hinglish</div>
+<!-- 10 UNKNOWNS -->
+<div class="s d"><div class="tag">09 · Honest gaps</div>
+<h1>What we <em>don't know</em> yet, and how we'll find out.</h1>
+<div style="display:flex;flex-direction:column;gap:14px;margin-top:26px">
+ <div style="display:grid;grid-template-columns:70px 1fr 1fr;gap:20px;align-items:center;font-family:'IBM Plex Mono';font-size:14px;letter-spacing:2px;color:#8C97AB;padding:0 28px"><span></span><span>UNKNOWN</span><span>HOW WE'LL TEST IT</span></div>
+ <div class="card" style="display:grid;grid-template-columns:70px 1fr 1fr;gap:20px;align-items:center"><div class="num" style="color:var(--g);font-size:44px">?</div><h3>Accuracy in a real, noisy shop</h3><p>Pilot: log every correction and failed hearing per shop.</p></div>
+ <div class="card" style="display:grid;grid-template-columns:70px 1fr 1fr;gap:20px;align-items:center"><div class="num" style="color:var(--g);font-size:44px">?</div><h3>Will owners trust voice over paper?</h3><p>Measure share of entries spoken vs paper after 30 days.</p></div>
+ <div class="card" style="display:grid;grid-template-columns:70px 1fr 1fr;gap:20px;align-items:center"><div class="num" style="color:var(--g);font-size:44px">?</div><h3>Who pays: shop or distributor?</h3><p>Test a small monthly fee vs a distributor-sponsored plan.</p></div>
+ <div class="card" style="display:grid;grid-template-columns:70px 1fr 1fr;gap:20px;align-items:center"><div class="num" style="color:var(--g);font-size:44px">?</div><h3>Dialects beyond Hindi / Hinglish</h3><p>Add one language at a time; parser keywords are per language.</p></div>
 </div>
-<div class="foot"><span>09</span><span class="wm">BolKhata<i>.</i></span></div></div>
+<div class="foot"><span>Risks &amp; challenges</span><span class="wm">BolKhata<i>.</i></span></div></div>
 
-<!-- 10 -->
-<div class="s d" style="display:flex;flex-direction:column;justify-content:center">
- <div style="font-family:Archivo;font-weight:900;font-size:84px;line-height:1.02;letter-spacing:-3px">Every shop that speaks<br>can keep a <span style="color:var(--g)">khata.</span></div>
- <div style="display:flex;gap:20px;margin-top:56px">
-  <span class="pill" style="background:var(--g);color:var(--n);font-size:22px;padding:14px 28px">▶ bolkhata.ankitjha1405.tech</span>
-  <span class="pill" style="background:var(--n2);font-size:22px;padding:14px 28px">github.com/ankitjha1405/bolkhata</span></div>
- <div style="font-size:22px;color:#C9D1DD;margin-top:40px">Ankit Kumar Jha · Thank you</div>
- <div class="foot"><span>10</span><span class="wm">BolKhata<i>.</i></span></div></div>
+<!-- 11 CLOSE -->
+<div class="s d" style="padding-top:90px">
+ <div style="display:flex;gap:50px;align-items:center">
+  <div style="flex:1">
+   <div class="tag">Thank you</div>
+   <div style="font-family:Archivo;font-weight:900;font-size:76px;line-height:1.03;letter-spacing:-3px;margin-top:20px">Every shop that speaks<br>can keep a <span style="color:var(--g)">khata.</span></div>
+   <div style="display:flex;gap:16px;margin-top:40px;flex-wrap:wrap">
+    <span class="pill" style="background:var(--g);color:var(--n);font-size:21px;padding:13px 26px">▶ bolkhata.ankitjha1405.tech</span>
+    <span class="pill" style="background:var(--n2);font-size:21px;padding:13px 26px">github.com/ankitjha1405/bolkhata</span></div>
+  </div>
+  <div style="width:340px;height:340px;border-radius:50%;background:var(--n2);display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 26px rgba(215,168,61,.08),0 0 0 52px rgba(215,168,61,.04);margin-right:56px;flex:none">
+   <div style="width:180px;height:180px;border-radius:50%;background:var(--g);color:var(--n);display:flex;align-items:center;justify-content:center"><svg width="86" height="86"><use href="#mic"/></svg></div></div>
+ </div>
+ <div class="g3" style="margin-top:56px">
+  <div class="card"><b style="color:var(--g);font-size:20px">The problem</b><p>12–15M kirana shops keep udhaar on paper.</p></div>
+  <div class="card"><b style="color:var(--g);font-size:20px">The product</b><p>Speak in Hindi/Hinglish, say "haan", done. Live today.</p></div>
+  <div class="card"><b style="color:var(--g);font-size:20px">The plan</b><p>100-shop pilot, then grow shop to shop.</p></div>
+ </div>
+ <div class="foot"><span>Ankit Kumar Jha</span><span class="wm">BolKhata<i>.</i></span></div></div>
 </body></html>

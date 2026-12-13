@@ -719,7 +719,7 @@ def _preview(body: PreviewIn, sid: int):
                 names = ", ".join(m["name"] for m in found[:4])
                 return d | {"status": "ambiguous", "matches": found[:4], "say": T(f"Kaun se? {names}. Naam boliye ya chuniye.", f"Which one? {names}. Say the name or pick one.")}
             body.customer_id = found[0]["id"]
-        if not body.customer_id and "cash_part" not in d and "bill" not in d and (multi := _multi(c, sid, text, cs, d)):
+        if not body.customer_id and "cash_part" not in d and (multi := _multi(c, sid, text, cs, d)):
             return multi
         if not body.customer_id and not d["name"] and body.last_customer_id and (d["pronoun"] or d["intent"] in ("CREDIT", "PAYMENT", "REMIND", "QUERY_ITEMS")):
             body.customer_id = body.last_customer_id  # no name said: "aur 200 udhaar" / "uska kitna baaki" = the customer we were just talking about
@@ -810,12 +810,30 @@ def _preview(body: PreviewIn, sid: int):
 
 def _multi(c, sid, text, cs, whole):
     """'Ramesh ko 200, Suresh ne 500 diye aur Sunita ko dedh sau' -> several entries, only if EVERY part is a known customer + amount."""
-    parts = P.split_entries(text)
+    inv, groups = _inv(c, sid), []
+    for p in P.split_entries(text):  # a part with no person of its own ("3 biscuit liye") belongs to the person before it
+        n = P.detect(p)["name"]
+        if groups and (not n or n in P._UNITS or P.find_items(n, inv)[0]):
+            groups[-1] += f" aur {p}"
+        else:
+            groups.append(p)
+    parts = groups
     if len(parts) < 2:
         return None
     entries = []
+    if P._has(whole["normalized"], P.GROUP_WORDS) and whole["amount"] is not None:  # "Rohit, Sonu aur Pinky teeno ko 100": 100 each
+        names = [n for n in (P.detect(p)["name"] for p in parts) if n]
+        parts = [f"{n} ko {_fmt(whole['amount'])} {'udhaar' if whole['intent'] != 'PAYMENT' else 'diye'}" if whole["intent"] != "PAYMENT" else f"{n} ne {_fmt(whole['amount'])} diye" for n in names]
+        if len(parts) < 2:
+            return None
     for p in parts:
         d = P.detect(p)
+        if d["intent"] == "UNKNOWN" and whole["intent"] in ("CREDIT", "PAYMENT"):
+            d["intent"] = whole["intent"]  # "Rohit ne 2 maggi" gets "liya" from the rest of the sentence
+        if "cash_part" not in d:
+            _bill(c, sid, d)  # "Rohit ne 2 maggi liya aur Sonu ne 1 kilo aata liya": each person's own bill
+            if d.get("unpriced"):
+                return None  # a new item: the single-entry flow asks its price
         intent = d["intent"] if d["intent"] in ("CREDIT", "PAYMENT") else whole["intent"]
         m = _match(c, sid, d["name"], cs) if d["name"] else []
         if intent not in ("CREDIT", "PAYMENT") or d["amount"] is None or not d["name"] or not (0 < d["amount"] <= 1_000_000):
