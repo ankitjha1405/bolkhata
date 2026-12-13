@@ -84,6 +84,16 @@ export default function App() {
 const SHOP_TYPES: [string, string, string][] = [['kirana', 'Kirana / General store', 'Kirana / General store'], ['sabzi', 'Sabzi aur phal', 'Vegetables & fruits'],
   ['dairy', 'Doodh, dairy aur bakery', 'Dairy & bakery'], ['stationery', 'Stationery', 'Stationery'], ['paan', 'Paan, chai aur snacks', 'Paan, tea & snacks'], ['other', 'Kuch aur', 'Something else']]
 
+/** Phone photos are several MB; send a 1400px JPEG (fits the server limit, still readable). */
+async function shrink(file: File): Promise<string> {
+  const img = await createImageBitmap(file)
+  const k = Math.min(1, 1400 / Math.max(img.width, img.height))
+  const cv = document.createElement('canvas')
+  cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k)
+  cv.getContext('2d')!.drawImage(img, 0, 0, cv.width, cv.height)
+  return cv.toDataURL('image/jpeg', 0.85).split(',')[1]
+}
+
 function Login({ done }: { done: (token: string, shop: Shop) => void }) {
   const tr = useT()
   const [mode, setMode] = useState<'login' | 'signup'>('login')
@@ -622,6 +632,13 @@ function Assistant({ lang, onSaved, openCustomer, shopOpen, setShopOpen, startTi
             : <Icon n="talk" className="relative size-11 md:size-12" />}
         </button>
         <div className="text-[15px] font-medium text-muted">{label}</div>
+        {!busy && <label className="btn-line flex h-11 cursor-pointer items-center gap-2 px-4">📷 {tr('Kaagaz ki photo se entry', 'Entry from a paper note')}
+          <input type="file" accept="image/*" capture="environment" className="sr-only" onChange={async (e) => {
+            const f = e.target.files?.[0]; e.target.value = ''
+            if (!f) return
+            setBot(tr('Photo padh rahi hoon…', 'Reading the photo…')); setPhase('thinking')
+            try { const { text } = await api.scan(await shrink(f)); setPhase('idle'); void start(text) } catch (x) { setPhase('idle'); setBot((x as Error).message) }
+          }} /></label>}
         {bot && <p className="font-display text-xl font-bold leading-snug text-navy md:text-2xl" aria-live="polite">{bot}</p>}
         {heard && <p className="max-w-[540px] text-xl font-medium leading-snug text-muted md:text-2xl">“{heard}”</p>}
       </>}

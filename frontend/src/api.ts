@@ -61,6 +61,7 @@ export const api = {
   deleteItem: (id: number) => call(`/inventory/${id}/delete`, {}),
   bill: (b: { text: string; lines: { item_id: number; qty: number }[]; customer_id?: number; mode?: string | null; cash_part?: number | null; request_id: string }) => call<Bill>('/bill', b),
   expenses: (items: { label: string; amount: number; category: string }[], request_id: string) => call<{ say: string }>('/expenses', { items, request_id }),
+  scan: (image: string) => call<{ text: string }>('/scan', { image, media_type: 'image/jpeg' }),
   yesno: (text: string) => call<{ answer: 'yes' | 'no' | null }>('/yesno', { text }),
 }
 

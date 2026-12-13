@@ -876,6 +876,42 @@ def _bill(c, sid, body: BillIn):
     return out | {"status": "bill_saved", "say": T(f"Ho gaya! {_fmt(total)} rupaye cash.{back} Stock update kar diya.", f"Done! {_fmt(total)} rupees cash.{back} Stock updated.")}
 
 
+# ---- Paper-to-Promise: photo of a paper note -> one Hinglish sentence -> the normal voice flow ----
+SCAN_PROMPT = """This is a photo of a handwritten or printed note from a small Indian kirana shop (Hindi, Hinglish or English).
+Rewrite what it says as ONE short sentence in Roman-script Hinglish, the way the shopkeeper would say it out loud to a ledger app.
+Examples: "Ramesh ko kal 2 packet doodh dena hai, yaad dilana" / "Suresh ko 450 rupaye udhaar" / "Mohan ne 200 wapas diye" / "chai 30, auto 80 kharcha".
+Keep names, numbers, items and dates exactly. Reply with only that sentence. If the photo has no readable shop note, reply exactly: NONE"""
+
+
+class ScanIn(BaseModel):
+    image: str = Field(max_length=6_000_000)  # base64 JPEG, already shrunk in the browser
+    media_type: str = Field("image/jpeg", pattern="^image/(jpeg|png|webp)$")
+
+
+@app.post("/api/scan")
+def scan(body: ScanIn, sid: int = Depends(auth)):
+    """Read a photographed note with Claude. Login required (paid key). 503 = no ANTHROPIC_API_KEY."""
+    if not os.getenv("ANTHROPIC_API_KEY"):
+        raise HTTPException(503, T("Photo padhna abhi chalu nahi hai.", "Reading photos is not set up yet."))
+    import anthropic
+    try:
+        r = anthropic.Anthropic(timeout=40, max_retries=1).beta.messages.create(
+            model="claude-opus-5-5", max_tokens=16000, output_config={"effort": "low"},
+            betas=["server-side-fallback-2026-07-01"], fallbacks="default",  # on a refusal, the API retries on a fallback model
+            messages=[{"role": "user", "content": [
+                {"type": "image", "source": {"type": "base64", "media_type": body.media_type, "data": body.image}},
+                {"type": "text", "text": SCAN_PROMPT}]}])
+    except anthropic.BadRequestError:
+        raise HTTPException(422, T("Photo theek se nahi khuli. Dobara khinchiye.", "Couldn't open that photo. Please take it again."))
+    except (anthropic.RateLimitError, anthropic.APIStatusError, anthropic.APIConnectionError) as ex:
+        print("scan failed:", ex)
+        raise HTTPException(502, T("Photo abhi padh nahi paayi. Thodi der baad try karein.", "Couldn't read the photo right now. Try again shortly."))
+    text = "" if r.stop_reason == "refusal" else " ".join(b.text for b in r.content if b.type == "text").strip().strip('"')
+    if not text or text == "NONE":
+        raise HTTPException(422, T("Photo mein koi note samajh nahi aaya. Saaf photo lijiye.", "No note found in the photo. Take a clearer photo."))
+    return {"text": text[:500]}
+
+
 class TtsIn(BaseModel):
     text: str = Field(min_length=1, max_length=600)
     lang: str = Field("hinglish", pattern="^(hinglish|en)$")
