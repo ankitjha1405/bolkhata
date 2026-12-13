@@ -725,7 +725,7 @@ def _twilio(kind, data):
     if not (sid_ and tok):
         return None
     from urllib.parse import urlencode
-    req = urllib.request.Request(f"https://api.twilio.com/2010-04-01/Accounts/{sid_}/{kind}.json", data=urlencode(data).encode(), method="POST",
+    req = urllib.request.Request(f"https://api.twilio.com/2010-04-01/Accounts/{sid_}/{kind}.json", data=urlencode(data).encode() if data else None, method="POST" if data else "GET",
                                  headers={"Authorization": "Basic " + base64.b64encode(f"{sid_}:{tok}".encode()).decode(), "User-Agent": "bolkhata"})
     try:
         return json.loads(urllib.request.urlopen(req, timeout=15).read())
@@ -734,6 +734,20 @@ def _twilio(kind, data):
         print("twilio failed:", detail[:300] or ex)
         msg = (json.loads(detail).get("message") if detail[:1] == b"{" else None) or str(ex)
         raise HTTPException(502, T(f"Bhej nahi paayi: {msg}", f"Couldn't send: {msg}"))
+
+
+def _wa_failed(msg_sid):
+    """Twilio accepts a WhatsApp first and fails it a moment later (e.g. 63015: number not in the sandbox). Check once so we never say 'sent' falsely."""
+    time.sleep(2.5)
+    try:
+        m = _twilio(f"Messages/{msg_sid}", None) or {}
+    except HTTPException:
+        return None
+    if m.get("status") not in ("failed", "undelivered"):
+        return None
+    why = {63015: T("grahak ka number WhatsApp sandbox se juda nahi hai", "the customer's number hasn't joined the WhatsApp sandbox"),
+           63016: T("24 ghante ke baad sirf approved template bhej sakte hain", "outside 24 hours only an approved template can be sent")}.get(m.get("error_code"), f"error {m.get('error_code')}")
+    return T(f"WhatsApp nahi pahuncha: {why}. Neeche ke button se khud bhejiye.", f"WhatsApp wasn't delivered: {why}. Send it yourself with the button below.")
 
 
 def _e164(phone):
@@ -767,6 +781,8 @@ def _send_reminder(c, sid, cust, channel, since="gap"):
                                  "Body": _remind_text(cust).replace("hamari dukaan", shop).replace("our shop", shop)})
     else:
         r = _twilio("Calls", {"From": os.getenv("TWILIO_CALL_FROM", ""), "To": to, "Twiml": _call_twiml(cust, shop)})
+    if r and channel == "whatsapp" and r.get("status") in ("queued", "accepted", "sending") and (err := _wa_failed(r["sid"])):
+        return {"sent": False, "link": _wa(cust, _remind_text(cust)), "say": err}
     if r is None:
         return {"sent": False, "link": _wa(cust, _remind_text(cust)),
                 "say": T("Auto-bhejna abhi chalu nahi hai. WhatsApp button dabakar bhejiye.", "Auto-send isn't set up. Tap the WhatsApp button to send.")}
