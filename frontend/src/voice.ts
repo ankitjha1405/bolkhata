@@ -147,7 +147,9 @@ export function listen(lang: Lang, onPartial: (t: string) => void, handle: (l: L
     const r = new SR()
     r.lang = LANGS[lang].stt
     r.interimResults = true
+    r.continuous = true // Chrome otherwise stops at the first short pause (heard only 1-2 words)
     r.maxAlternatives = 5
+    let pause: ReturnType<typeof setTimeout> | undefined
     let final = ''
     let conf: number[] = []
     lastAlternatives = []
@@ -163,6 +165,7 @@ export function listen(lang: Lang, onPartial: (t: string) => void, handle: (l: L
       const t = res.map((x) => x[0].transcript).join(' ')
       final = t
       clearTimeout(quiet)
+      clearTimeout(pause); pause = setTimeout(() => r.stop(), 1600) // 1.6 s of silence after speech = done
       // guess k = each segment's k-th alternative (falls back to its best)
       lastAlternatives = [...new Set(Array.from({ length: 5 }, (_, k) => res.map((x) => (x[k] ?? x[0]).transcript).join(' ').trim()))]
       onPartial(t)
