@@ -81,6 +81,8 @@ def init():
           tries INTEGER NOT NULL DEFAULT 0, sent_at REAL NOT NULL);
         CREATE TABLE IF NOT EXISTS sales(id INTEGER PRIMARY KEY, shop_id INTEGER NOT NULL REFERENCES shops(id), customer_id INTEGER REFERENCES customers(id),
           mode TEXT NOT NULL CHECK(mode IN ('cash','credit')), total REAL NOT NULL, items TEXT NOT NULL, created_at TEXT NOT NULL, request_id TEXT UNIQUE);
+        CREATE TABLE IF NOT EXISTS inventory(id INTEGER PRIMARY KEY, shop_id INTEGER NOT NULL REFERENCES shops(id), name TEXT NOT NULL,
+          aliases TEXT, unit TEXT NOT NULL DEFAULT 'pc', price REAL NOT NULL CHECK(price >= 0), stock REAL NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS reminders(id INTEGER PRIMARY KEY, shop_id INTEGER NOT NULL REFERENCES shops(id), customer_id INTEGER NOT NULL REFERENCES customers(id),
           channel TEXT NOT NULL CHECK(channel IN ('whatsapp','call')), amount REAL NOT NULL, provider_id TEXT, created_at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS app_secret(id INTEGER PRIMARY KEY, value TEXT NOT NULL);
@@ -96,7 +98,7 @@ def init():
         """)
         # columns added after launch; rows from before login stay hidden (shop_id NULL)
         added = [(t, "shop_id", "INTEGER REFERENCES shops(id)") for t in ("customers", "shop_days")]
-        added += [("customers", "title", "TEXT"), ("customers", "relation", "TEXT"), ("shops", "email", "TEXT"), ("shops", "auto_remind", "INTEGER NOT NULL DEFAULT 0"), ("transactions", "spoken", "TEXT")]
+        added += [("customers", "title", "TEXT"), ("customers", "relation", "TEXT"), ("shops", "email", "TEXT"), ("shops", "auto_remind", "INTEGER NOT NULL DEFAULT 0"), ("transactions", "spoken", "TEXT"), ("shops", "items_seeded", "INTEGER NOT NULL DEFAULT 0")]
         for t, col, typ in added:
             if PG_URL:
                 c.execute(f"ALTER TABLE {t} ADD COLUMN IF NOT EXISTS {col} {typ}")
@@ -360,6 +362,90 @@ def create_customer(body: CustomerIn, sid: int = Depends(auth)):
         return customers(c, sid, cid)[0]
 
 
+# ---- Saaman: the shop's price list. A spoken list of items becomes a bill with the total worked out. ----
+STARTER = [  # common kirana items; rough prices the shop edits (not looked up anywhere)
+    ("Aata", "kg", 45, "atta, gehun ka aata"), ("Chawal", "kg", 60, "chaawal, rice"), ("Cheeni", "kg", 45, "chini, shakkar, sugar"),
+    ("Toor Daal", "kg", 160, "arhar daal, toor dal"), ("Moong Daal", "kg", 130, "moong dal"), ("Chana Daal", "kg", 100, "chana dal"),
+    ("Sarson Tel", "litre", 170, "sarso ka tel, mustard oil"), ("Refined Tel", "litre", 140, "refined, refined oil"),
+    ("Namak", "packet", 28, "salt"), ("Haldi", "packet", 20, "turmeric"), ("Mirch Powder", "packet", 25, "laal mirch"),
+    ("Chai Patti", "packet", 60, "chai, tea"), ("Maggi", "pc", 14, "maggie, noodles"), ("Parle-G", "pc", 10, "parle g, parle"),
+    ("Bread", "pc", 45, "double roti"), ("Anda", "pc", 7, "ande, egg, eggs"), ("Doodh", "packet", 33, "milk, doodh packet"),
+    ("Surf Excel", "pc", 10, "surf"), ("Rin", "pc", 12, "rin sabun"), ("Lifebuoy", "pc", 35, "lifebuoy sabun, sabun, soap"),
+    ("Colgate", "pc", 55, "toothpaste, manjan"), ("Aloo", "kg", 30, "aalu, potato"), ("Pyaaz", "kg", 40, "pyaj, onion, kanda"),
+    ("Tamatar", "kg", 40, "tomato"), ("Besan", "kg", 90, "gram flour"), ("Poha", "kg", 60, "chivda"), ("Suji", "kg", 50, "rava, sooji"),
+    ("Ghee", "litre", 600, "desi ghee"), ("Kaju", "kg", 1000, "cashew"), ("Matchbox", "pc", 2, "machis, maachis"), ("Agarbatti", "packet", 20, "agarbatti"),
+    ("Biscuit", "pc", 10, "biskut"), ("Chips", "pc", 20, "lays, kurkure"), ("Cold Drink", "pc", 40, "coke, pepsi, thums up"),
+]
+
+
+def _inv(c, sid):
+    rows = [dict(r) for r in c.execute("SELECT * FROM inventory WHERE shop_id=? ORDER BY name", (sid,))]
+    if rows or c.execute("SELECT items_seeded FROM shops WHERE id=?", (sid,)).fetchone()[0]:
+        return rows
+    c.executemany("INSERT INTO inventory(shop_id,name,unit,price,aliases,created_at) VALUES(?,?,?,?,?,?)", [(sid, n, u, p, a, now()) for n, u, p, a in STARTER])
+    c.execute("UPDATE shops SET items_seeded=1 WHERE id=?", (sid,))  # seed once; a list the shop emptied stays empty
+    return _inv(c, sid)
+
+
+def _bill(c, sid, d):
+    """'Ramu ne 2 kilo aata aur 3 maggi liya' -> d gets bill lines, items text and (unless a rupee amount was also said) the total."""
+    if d["intent"] not in ("CREDIT", "PAYMENT") and not P._has(d["normalized"], P._words(["liya", "le gaya", "le gaye", "le gayi", "took", "bought", "diya", "diye", "de do"])) \
+            and not re.search(r"(?<!ke )(?<!mere )(?<!tere )\bliye\b", d["normalized"]):  # "6 ande liye" buys; "mere liye" doesn't
+        return  # only purchases ("dukaan kholo", chit-chat about chai are not bills)
+    inv = _inv(c, sid)
+    found, rest = P.find_items(d["normalized"], inv) if inv else ([], [])
+    if not found:
+        return
+    by = {i["id"]: i for i in inv}
+    lines = [{"name": by[f["id"]]["name"], "qty": f["qty"], "unit": by[f["id"]]["unit"], "price": by[f["id"]]["price"],
+              "total": round(f["qty"] * by[f["id"]]["price"], 2)} for f in found]
+    total = round(sum(l["total"] for l in lines), 2)
+    said = P.parse_amount(" ".join(rest))  # a rupee amount said besides the quantities wins over the price list
+    names = {P.normalize(i["name"]) for i in inv} | {P.normalize(a) for i in inv for a in (i["aliases"] or "").split(",") if a.strip()}
+    if d["name"] in names or (d["name"] and P.normalize(d["name"]) in names):
+        d["name"] = None  # the "name" was an item
+    q = lambda l: f"{l['qty']:g} {l['unit']} " if l["unit"] in ("kg", "litre") or l["qty"] != 1 else ""
+    d.update(bill=lines, bill_total=total, amount=said or total, intent=d["intent"] if d["intent"] in ("CREDIT", "PAYMENT") else "CREDIT",
+             items=", ".join(f"{q(l)}{l['name']} ₹{_fmt(l['total'])}" for l in lines)[:200])
+
+
+class ItemIn(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+    unit: str = Field("pc", max_length=12)
+    price: float = Field(ge=0, le=1_000_000)
+    aliases: str | None = Field(None, max_length=200)
+
+
+@app.get("/api/inventory")
+def list_items(sid: int = Depends(auth)):
+    with db() as c:
+        return _inv(c, sid)
+
+
+@app.post("/api/inventory", status_code=201)
+def add_item(body: ItemIn, sid: int = Depends(auth)):
+    with db() as c:
+        iid = c.execute("INSERT INTO inventory(shop_id,name,aliases,unit,price,created_at) VALUES(?,?,?,?,?,?) RETURNING id",
+                        (sid, body.name.strip().title(), body.aliases, body.unit, body.price, now())).fetchone()[0]
+        return dict(c.execute("SELECT * FROM inventory WHERE id=?", (iid,)).fetchone())
+
+
+@app.post("/api/inventory/{iid}")
+def edit_item(iid: int, body: ItemIn, sid: int = Depends(auth)):
+    with db() as c:
+        if not c.execute("UPDATE inventory SET name=?, aliases=?, unit=?, price=? WHERE id=? AND shop_id=? RETURNING id",
+                         (body.name.strip().title(), body.aliases, body.unit, body.price, iid, sid)).fetchone():
+            raise HTTPException(404, T("Saaman nahi mila", "Item not found"))
+        return dict(c.execute("SELECT * FROM inventory WHERE id=?", (iid,)).fetchone())
+
+
+@app.post("/api/inventory/{iid}/delete")
+def delete_item(iid: int, sid: int = Depends(auth)):
+    with db() as c:
+        c.execute("DELETE FROM inventory WHERE id=? AND shop_id=?", (iid, sid))
+        return {"ok": True}
+
+
 class CustomerEdit(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     title: str | None = Field(None, max_length=30)  # how the shop addresses them: ji, bhaiya, aunty
@@ -516,6 +602,8 @@ def _preview(body: PreviewIn, sid: int):
         d = P.detect(rest) | {"heard": text}
         if not body.customer_id:
             _split(d)
+        if "cash_part" not in d:
+            _bill(c, sid, d)
         if not body.customer_id and not desc and "cash_part" not in d and (d["intent"] == "UNKNOWN" or _mixed(d) or (d["intent"] in ("CREDIT", "PAYMENT") and
                 (d["amount"] is None or (not d["name"] and not body.last_customer_id)))) and (g := _llm(text, [x["name"] for x in cs], next((x["name"] for x in cs if x["id"] == body.last_customer_id), None))):
             if d["intent"] != "UNKNOWN" and not _mixed(d):  # rules knew the kind of entry, only a name/amount was missing: Claude fills gaps, doesn't overrule
@@ -529,7 +617,7 @@ def _preview(body: PreviewIn, sid: int):
                 names = ", ".join(m["name"] for m in found[:4])
                 return d | {"status": "ambiguous", "matches": found[:4], "say": T(f"Kaun se? {names}. Naam boliye ya chuniye.", f"Which one? {names}. Say the name or pick one.")}
             body.customer_id = found[0]["id"]
-        if not body.customer_id and "cash_part" not in d and (multi := _multi(c, sid, text, cs, d)):
+        if not body.customer_id and "cash_part" not in d and "bill" not in d and (multi := _multi(c, sid, text, cs, d)):
             return multi
         if not body.customer_id and not d["name"] and body.last_customer_id and (d["pronoun"] or d["intent"] in ("CREDIT", "PAYMENT", "REMIND", "QUERY_ITEMS")):
             body.customer_id = body.last_customer_id  # no name said: "aur 200 udhaar" / "uska kitna baaki" = the customer we were just talking about

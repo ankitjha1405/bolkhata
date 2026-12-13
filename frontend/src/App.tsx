@@ -1,9 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
-import { api, auth, talk, rs, when, type Shop, type Customer, type Dashboard, type Preview, type Reminder, type Tx } from './api'
+import { api, auth, talk, rs, when, type Shop, type Customer, type Dashboard, type Preview, type Reminder, type Tx, type Item } from './api'
 import { LANGS, canListen, stopSpeaking, lastAlternatives, lastUnclear, listen, speak, wake, type Lang, type Listener } from './voice'
 import * as VP from './voiceprint'
 
-type Page = 'talk' | 'overview' | 'customers' | 'transactions' | 'settings'
+type Page = 'talk' | 'overview' | 'customers' | 'items' | 'transactions' | 'settings'
 type Phase = 'idle' | 'speaking' | 'listening' | 'waiting' | 'thinking'
 const SAMPLES_EN = [ // phrases the parser understands in English
   'Ramesh 250 credit',
@@ -48,6 +48,7 @@ const I: Record<string, string[]> = {
   overview: ['M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8', 'M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'],
   customers: ['M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2', 'M9 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z', 'M22 21v-2a4 4 0 0 0-3-3.87', 'M16 3.13a4 4 0 0 1 0 7.75'],
   transactions: ['M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z', 'M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8', 'M12 17.5v-11'],
+  items: ['M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z', 'M3 6h18', 'M16 10a4 4 0 0 1-8 0'],
   settings: ['M12 3a5 5 0 1 0 0 10 5 5 0 0 0 0-10Z', 'M20 21a8 8 0 0 0-16 0'],
   power: ['M12 2v10', 'M18.4 6.6a9 9 0 1 1-12.77.04'],
   search: ['M11 3a8 8 0 1 0 0 16 8 8 0 0 0 0-16Z', 'm21 21-4.3-4.3'],
@@ -61,7 +62,7 @@ const tagOf = (credit: boolean, tr: Tr) => credit
 const initials = (n: string) => n.split(' ').map((w) => w[0]).slice(0, 2).join('').toUpperCase()
 const time = (iso: string) => when(iso).split(', ').pop()!
 
-const navOf = (tr: Tr): [Page, string, string][] => [['overview', tr('Ghar', 'Home'), tr('Aaj ki dukaan', "Today's shop")], ['customers', tr('Khata', 'Customers'), tr('Grahak', 'Customers')],
+const navOf = (tr: Tr): [Page, string, string][] => [['overview', tr('Ghar', 'Home'), tr('Aaj ki dukaan', "Today's shop")], ['customers', tr('Khata', 'Customers'), tr('Grahak', 'Customers')], ['items', tr('Saaman', 'Items'), tr('Daam ki list', 'Price list')],
   ['talk', tr('Bolo', 'Speak'), tr('Bolke entry', 'Voice entry')], ['transactions', tr('Hisab', 'Transactions'), tr('Saari entries', 'All entries')], ['settings', tr('Aap', 'Profile'), tr('Settings', 'Settings')]]
 
 export default function App() {
@@ -211,12 +212,13 @@ function Ledger({ shop: me, logout, lang, setLang, autoOpen }: { shop: Shop | nu
           {page === 'customers' && (openCustomer
             ? <CustomerDetail id={openCustomer} tick={tick} back={() => setOpenCustomer(null)} onStart={talk} onSaved={refresh} />
             : <Customers tick={tick} open={setOpenCustomer} onCreated={refresh} total={dash?.total_outstanding} onStart={talk} />)}
+          {page === 'items' && <Items />}
           {page === 'transactions' && <Transactions tick={tick} onStart={talk} />}
           {page === 'settings' && <Settings me={me} logout={logout} lang={lang} setLang={setLang} shopOpen={shopOpen} busy={shopBusy} onClose={() => shop('close')} />}
         </div>
       </main>
 
-      <nav className="fixed inset-x-0 bottom-0 z-10 grid grid-cols-4 border-t border-line bg-paper pb-[env(safe-area-inset-bottom)] md:hidden">
+      <nav className="fixed inset-x-0 bottom-0 z-10 grid grid-cols-5 border-t border-line bg-paper pb-[env(safe-area-inset-bottom)] md:hidden">
         {NAV.filter(([p]) => p !== 'talk').map(([p, l]) => (
           <button key={p} onClick={() => go(p)} className={`flex flex-col items-center gap-0.5 py-2 font-display text-[11px] font-bold ${page === p ? 'text-due' : 'text-muted'}`}>
             <Icon n={p} className="size-5" />{l}
@@ -623,7 +625,12 @@ function Assistant({ lang, onSaved, openCustomer, setShopOpen, startTick = 0 }: 
             <dl className="flex flex-col border-t-2 border-ink">
               <div className="flex justify-between border-b border-line py-3"><dt className="text-muted">{tr('Grahak', 'Customer')}</dt><dd className="font-semibold capitalize">{preview.customer?.name ?? preview.name}{preview.status === 'new_customer' && <span className="tag ml-2 bg-mist text-navy">{tr('NAYA', 'NEW')}</span>}</dd></div>
               {preview.customer && <div className="flex justify-between border-b border-line py-3"><dt className="text-muted">{tr('Baaki', 'Due')}</dt><dd className="font-mono">{rs(preview.customer.balance)} → <b>{rs(preview.new_balance!)}</b></dd></div>}
-              <div className="flex justify-between pt-3"><dt className="text-muted">{tr('Note', 'Note')}</dt><dd>{preview.items || '—'}</dd></div>
+              {preview.bill?.length ? <div className="pt-3">
+                <dt className="mb-1 text-muted">{tr('Saaman', 'Items')}</dt>
+                {preview.bill.map((l, i) => <dd key={i} className="flex justify-between py-0.5 text-[15px]"><span>{l.qty !== 1 || ['kg', 'litre'].includes(l.unit) ? `${l.qty} ${l.unit} ` : ''}{l.name} <span className="text-muted">× {rs(l.price)}</span></span><span className="font-mono">{rs(l.total)}</span></dd>)}
+                <dd className="mt-1 flex justify-between border-t border-line pt-1 font-semibold"><span>{tr('Kul', 'Total')}</span><span className="font-mono">{rs(preview.bill_total!)}</span></dd>
+              </div>
+              : <div className="flex justify-between pt-3"><dt className="text-muted">{tr('Note', 'Note')}</dt><dd>{preview.items || '—'}</dd></div>}
             </dl>
           </div>
           <div className="flex flex-col-reverse gap-3 md:flex-row">
@@ -870,6 +877,51 @@ function CustomerDetail({ id, tick, back, onStart, onSaved }: { id: number; tick
         <ul>{c.transactions.map((t) => <TxRow key={t.id} t={t} showName={false} />)}</ul>
         {!c.transactions.length && <EmptyState small art="book" onStart={onStart} title={tr(`${c.name} ka khata khaali hai`, `${c.name}'s account is empty`)} sub={tr('Pehla udhaar ya payment boliye.', 'Speak the first credit or payment.')} />}
       </section>
+    </div>
+  )
+}
+
+/** Saaman: the shop's price list. Spoken items ("2 kilo aata, 3 maggi") are priced from here. */
+function Items() {
+  const tr = useT()
+  const [list, setList] = useState<Item[]>([])
+  const [q, setQ] = useState('')
+  const [f, setF] = useState({ name: '', unit: 'pc', price: '', aliases: '' })
+  const [err, setErr] = useState('')
+  const load = () => api.items().then(setList).catch((e) => setErr(e.message))
+  useEffect(() => { void load() }, [])
+  const add = (e: React.FormEvent) => {
+    e.preventDefault()
+    api.addItem({ name: f.name, unit: f.unit, price: Number(f.price), aliases: f.aliases || null }).then(() => { setF({ name: '', unit: 'pc', price: '', aliases: '' }); return load() }).catch((e) => setErr(e.message))
+  }
+  const save = (it: Item, price: string) => { const p = Number(price); if (price !== '' && p >= 0 && p !== it.price) api.editItem(it.id, { ...it, price: p }).then(load).catch((e) => setErr(e.message)) }
+  const del = (it: Item) => { if (confirm(tr(`${it.name} hata dein?`, `Remove ${it.name}?`))) api.deleteItem(it.id).then(load) }
+  const cls = 'h-11 rounded-[10px] border border-line bg-white px-3 outline-none focus:border-navy'
+  const UNITS = ['pc', 'kg', 'litre', 'packet', 'dozen']
+  const rows = list.filter((i) => !q || `${i.name} ${i.aliases ?? ''}`.toLowerCase().includes(q.toLowerCase()))
+  return (
+    <div className="flex flex-col gap-4">
+      <p className="text-muted">{tr('Bolo "Ramu ne 2 kilo aata aur 3 maggi liya" — BolKhata yahan ke daam se jod degi.', 'Say "Ramu took 2 kg aata and 3 maggi" and BolKhata adds it up from these prices.')}</p>
+      <form onSubmit={add} className="card grid gap-2 p-4 sm:grid-cols-5">
+        <input required className={cls} placeholder={tr('Saaman ka naam', 'Item name')} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
+        <select className={cls} value={f.unit} onChange={(e) => setF({ ...f, unit: e.target.value })} aria-label={tr('Unit', 'Unit')}>{UNITS.map((u) => <option key={u}>{u}</option>)}</select>
+        <input required className={cls} placeholder={tr('Daam ₹', 'Price ₹')} type="number" min="0" step="any" value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} />
+        <input className={cls} placeholder={tr('Aur naam (optional)', 'Other names (optional)')} value={f.aliases} onChange={(e) => setF({ ...f, aliases: e.target.value })} />
+        <button className="btn-red">{tr('Jodo', 'Add')}</button>
+        {err && <p className="text-sm text-due sm:col-span-5">{err}</p>}
+      </form>
+      <input className={cls} placeholder={tr('Dhundho…', 'Search…')} value={q} onChange={(e) => setQ(e.target.value)} />
+      <ul>
+        {rows.map((it) => (
+          <li key={it.id} className="grid min-h-14 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 border-b border-line py-2">
+            <div className="min-w-0"><div className="truncate font-semibold">{it.name}</div>{it.aliases && <div className="truncate text-[13px] text-muted">{it.aliases}</div>}</div>
+            <label className="flex items-center gap-1 font-mono">₹<input key={it.price} defaultValue={it.price} type="number" min="0" step="any" aria-label={tr(`${it.name} ka daam`, `${it.name} price`)}
+              className="h-10 w-20 rounded-[8px] border border-line bg-white px-2 text-right outline-none focus:border-navy" onBlur={(e) => save(it, e.target.value)} /><span className="text-sm text-muted">/{it.unit}</span></label>
+            <button onClick={() => del(it)} className="h-10 px-2 text-sm text-muted underline" aria-label={tr(`${it.name} hatao`, `Remove ${it.name}`)}>{tr('Hatao', 'Remove')}</button>
+          </li>
+        ))}
+      </ul>
+      {!rows.length && <p className="py-6 text-center text-muted">{list.length ? tr('Kuch nahi mila', 'Nothing found') : tr('Koi saaman nahi. Upar se jodiye.', 'No items. Add one above.')}</p>}
     </div>
   )
 }

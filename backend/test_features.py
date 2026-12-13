@@ -237,3 +237,18 @@ def test_similar_phrases_distinguished():
                       ("Rahul ka khata dikhao", "QUERY_CUSTOMER"), ("Rahul ka khata bana do 500", "CREDIT")]:
         assert P.detect(s)["intent"] == intent, s
     assert P.detect("Rahul ka khata dikhao")["view"] and P.detect("Rahul ka khata bana do 500")["amount"] == 500
+
+
+def test_item_bill():
+    cl = TestClient(main.app)
+    cl.headers["Authorization"] = "Bearer " + su(cl, {"shop_name": "I", "phone": "9000000888", "pin": "1234"}).json()["token"]
+    assert any(i["name"] == "Maggi" for i in cl.get("/api/inventory").json())  # starter list
+    p = cl.post("/api/transactions/preview", json={"text": "Ramu ne 2 kilo aata, 3 maggi aur ek surf liya"}).json()
+    assert p["intent"] == "CREDIT" and p["amount"] == 2 * 45 + 3 * 14 + 10 and len(p["bill"]) == 3 and p["name"] == "ramu", p
+    p = cl.post("/api/transactions/preview", json={"text": "रामू ने आधा किलो चीनी और 6 अंडे लिए"}).json()
+    assert p["amount"] == 22.5 + 42, p
+    p = cl.post("/api/transactions/preview", json={"text": "Ramu ne 2 maggi liya 30 rupaye"}).json()
+    assert p["amount"] == 30  # a price said out loud wins
+    iid = next(i["id"] for i in cl.get("/api/inventory").json() if i["name"] == "Maggi")
+    cl.post(f"/api/inventory/{iid}", json={"name": "Maggi", "unit": "pc", "price": 15})
+    assert cl.post("/api/transactions/preview", json={"text": "Ramu ne 2 maggi liya"}).json()["amount"] == 30

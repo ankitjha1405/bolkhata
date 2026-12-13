@@ -1,7 +1,10 @@
 export type Customer = { id: number; name: string; title: string | null; relation: string | null; phone: string | null; opening_balance: number; balance: number; created_at: string; last_activity: string | null; score?: number }
 export type Tx = { id: number; customer_id: number; customer_name: string; type: 'CREDIT' | 'PAYMENT'; amount: number; description: string | null; created_at: string; spoken?: string | null }
 export type Dashboard = { today_cash_sales?: number; today_credit: number; today_payments: number; total_outstanding: number; customer_count: number; recent: Tx[] }
+export type Item = { id: number; name: string; unit: string; price: number; aliases: string | null }
+export type BillLine = { name: string; qty: number; unit: string; price: number; total: number }
 export type Preview = {
+  bill?: BillLine[]; bill_total?: number
   lang?: 'en' | 'hinglish'
   view?: boolean // 'Rahul ka khata dikhao': open that khata
   status: 'confirm' | 'new_customer' | 'ambiguous' | 'missing_amount' | 'missing_customer' | 'invalid_amount' | 'unclear' | 'unknown_customer' | 'answer' | 'multi' | 'remind' | 'remind_all' | 'missing_intent' | 'shop' | 'noted'
@@ -50,6 +53,10 @@ export const api = {
   save: (b: { customer_id?: number; new_customer_name?: string; type: string; amount: number; description?: string; request_id: string; cash_part?: number; spoken?: string }) =>
     call<{ customer: Customer; say: string; receipt_link: string }>('/transactions', b),
   alias: (heard: string, customer_id: number) => call('/aliases', { heard, customer_id }),
+  items: () => call<Item[]>('/inventory'),
+  addItem: (b: Omit<Item, 'id'>) => call<Item>('/inventory', b),
+  editItem: (id: number, b: Omit<Item, 'id'>) => call<Item>(`/inventory/${id}`, b),
+  deleteItem: (id: number) => call<{ ok: boolean }>(`/inventory/${id}/delete`, {}),
   remindSend: (id: number, channel: 'whatsapp' | 'call') => call<{ sent: boolean; say: string; link?: string }>(`/customers/${id}/remind`, { channel }),
   setAutoRemind: (on: boolean) => call<Shop>('/shop/auto-remind', { auto_remind: on }),
   runAutoRemind: () => call<{ call: number; whatsapp: number; say: string }>('/remind/auto', {}),

@@ -403,3 +403,67 @@ def spoken_lang(text: str) -> str | None:
     ws = normalize(text).split()
     en, hi = sum(w in _EN_MARK for w in ws), sum(w in _HI_MARK for w in ws)
     return None if en == hi else "en" if en > hi else "hinglish"
+
+
+# ---- items: 'Ramu ne 2 kilo aata, maggi aur surf liya' -> price-list items with quantities ----
+_FRAC = {"adha": 0.5, "adhi": 0.5, "half": 0.5}
+_PAV = set(_words(["pav", "paav", "pao"]))  # a quarter kilo
+
+
+def _ikey(s: str) -> str:
+    """Looser key for product names: 'maggi', 'मैगी' (maigi), 'magi' all compare close."""
+    return re.sub(r"(.)\1+", r"\1", loose(s))
+
+
+def find_items(t: str, inv: list[dict], after: bool = False):
+    """t: normalized text. inv: [{id, name, aliases}]. -> ([{id, qty}], unused word list). Longest name wins.
+    after=True (stock talk, "aloo 20 kilo, maggi 48"): quantity after the name first, else before it."""
+    ws, cands = re.sub(r"(\d)([a-z])", r"\1 \2", t).split(), []
+    for it in inv:
+        names = [n for n in [it["name"], *(it.get("aliases") or "").split(",")] if n.strip()]
+        keys = {normalize(n) for n in names} | {normalize(n).split()[0] for n in names if len(normalize(n).split()) > 1}
+        for k in keys:
+            L, key = len(k.split()), _ikey(k)
+            if len(k.replace(" ", "")) < 3 or not key:
+                continue
+            for i in range(len(ws) - L + 1):
+                w = " ".join(ws[i:i + L])
+                counted = i and (ws[i - 1] in _UNITS | _GRAM or _num(ws[i - 1]) is not None)  # "3 kilo daal" is lentils, "daal do" is a verb
+                if _num(ws[i]) is not None or ws[i] in _UNITS or ws[i] in _STOP or (ws[i] in _KEYWORDS and not counted):
+                    continue
+                s = SequenceMatcher(None, _ikey(w), key).ratio()
+                if s >= 0.8:
+                    cands.append((L, s, i, it))
+    used, found, all_runs = set(), [], _runs(" ".join(ws))
+    for L, s, i, it in sorted(cands, key=lambda x: (-x[0], -x[1])):
+        span = set(range(i, i + L))
+        if span & used:
+            continue
+        used |= span
+        nxt = next((r for r in all_runs if r[1] == i + L and not set(range(r[1], r[2])) & used), None) if after else None
+        if nxt:
+            qty, end = nxt[0], nxt[2]
+            unit = ws[end] if end < len(ws) and ws[end] in _UNITS | _GRAM else None
+            end += 1 if unit else 0
+            qty = qty / 1000 if unit in _GRAM else qty * 0.25 if unit in _PAV else qty
+            used |= set(range(i + L, end))
+            found.append((i, {"id": it["id"], "qty": round(qty, 3)}))
+            continue
+        j, unit, qty = i - 1, None, None
+        if j >= 0 and ws[j] in _UNITS | _GRAM:
+            unit, j = ws[j], j - 1
+        run = next((r for r in _runs(" ".join(ws[:j + 1])) if r[2] == j + 1), None)
+        if run and not set(range(run[1], run[2])) & used:
+            qty, start = run[0], run[1]
+        elif j >= 0 and (ws[j] in _FRAC or _num(ws[j]) is not None or ws[j] == "eka"):  # "do maggi" / Devanagari "एक" -> eka
+            qty, start = _FRAC.get(ws[j]) or _num(ws[j]) or 1, j
+        else:
+            qty, start = 1, j + 1
+        if unit in _GRAM:
+            qty /= 1000
+        elif unit in _PAV:
+            qty *= 0.25
+        used |= set(range(start, i))
+        found.append((i, {"id": it["id"], "qty": round(qty, 3)}))
+    return [f for _, f in sorted(found, key=lambda x: x[0])], [w for k, w in enumerate(ws) if k not in used]
+
