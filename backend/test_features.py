@@ -181,3 +181,16 @@ def test_everyday_and_english_phrases():
                            ("Ramu took 1000", "CREDIT", 1000), ("ramu gave 500", "PAYMENT", 500), ("रामू को 1000 पेंडिंग", "CREDIT", 1000)]:
         d = detect(s)
         assert (d["intent"], d["name"], d["amount"]) == (intent, "ramu", amt), s
+
+
+def test_llm_fallback_when_rules_stuck(monkeypatch):
+    import main
+    calls = []
+    monkeypatch.setattr(main, "_llm", lambda text, names, recent=None: calls.append(text) or {"intent": "CREDIT", "name": "ramu", "amount": 1000.0})
+    cl = TestClient(main.app)
+    cl.headers["Authorization"] = "Bearer " + su(cl, {"shop_name": "L", "phone": "9000000555", "pin": "1234"}).json()["token"]
+    p = cl.post("/api/transactions/preview", json={"text": "woh jo ramu hai na usko ek hazaar ka saamaan bhej diya tha"}).json()
+    assert p["intent"] == "CREDIT" and p["amount"] == 1000 and p.get("llm") and p["status"] in ("confirm", "new_customer")
+    calls.clear()
+    cl.post("/api/transactions/preview", json={"text": "ramu ko 500 udhaar"})  # rules read it: Claude not called
+    assert calls == []

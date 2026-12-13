@@ -460,6 +460,42 @@ def _today(c, sid, cs):
     return say
 
 
+_LLM_TOOL = {"name": "entry", "description": "The ledger entry the shopkeeper meant.", "input_schema": {"type": "object", "properties": {
+    "intent": {"type": "string", "enum": ["CREDIT", "PAYMENT", "QUERY_CUSTOMER", "REMIND", "UNKNOWN"],
+               "description": "CREDIT = customer took goods/money on udhaar (owes more). PAYMENT = customer paid back. QUERY_CUSTOMER = asking a customer's balance. REMIND = remind a customer."},
+    "name": {"type": ["string", "null"], "description": "Customer name in Roman letters; use the exact spelling from the known list when it is the same person."},
+    "amount": {"type": ["number", "null"], "description": "Rupees as a number (ek hazaar = 1000, dedh sau = 150)."}},
+    "required": ["intent", "name", "amount"]}}
+
+
+def _mixed(d) -> bool:
+    """Udhaar words and payment words in one sentence ('saamaan bhej diya'): the rules can't tell which."""
+    return d["intent"] in ("CREDIT", "PAYMENT") and P._has(d["normalized"], P.CREDIT_WORDS) and P._has(d["normalized"], P.PAYMENT_WORDS)
+
+
+def _llm(text: str, names: list[str], recent: str | None = None) -> dict | None:
+    """LLM fallback (Claude via OpenRouter) for sentences the rules can't read. None when no OPENROUTER_API_KEY or on any error (rules' answer stands)."""
+    key = os.getenv("OPENROUTER_API_KEY")
+    if not key or not text.strip():
+        return None
+    system = ("You read one spoken sentence from an Indian kirana shopkeeper (Hindi, Hinglish or English; Hindi may be in Devanagari, "
+              "English words may be written in Devanagari) and extract the udhaar ledger entry. Speech-to-text may mishear names. "
+              f"Known customers: {', '.join(names[:200]) or 'none'}." + (f" The shopkeeper was just talking about {recent}; 'usko/uska/he' means them." if recent else ""))
+    req = urllib.request.Request("https://openrouter.ai/api/v1/chat/completions", headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+                                 data=json.dumps({"model": os.getenv("BOLKHATA_LLM_MODEL", "anthropic/claude-haiku-5.5"), "max_tokens": 200,
+                                                  "messages": [{"role": "system", "content": system}, {"role": "user", "content": text[:500]}],
+                                                  "tools": [{"type": "function", "function": {"name": _LLM_TOOL["name"], "description": _LLM_TOOL["description"], "parameters": _LLM_TOOL["input_schema"]}}],
+                                                  "tool_choice": {"type": "function", "function": {"name": "entry"}}}).encode())
+    try:
+        with urllib.request.urlopen(req, timeout=6) as r:
+            g = json.loads(json.load(r)["choices"][0]["message"]["tool_calls"][0]["function"]["arguments"])
+        if g.get("intent") not in _LLM_TOOL["input_schema"]["properties"]["intent"]["enum"]:
+            return None
+        return {"intent": g["intent"], "name": (g.get("name") or None) and str(g["name"]).lower(), "amount": float(g["amount"]) if g.get("amount") else None}
+    except Exception:
+        return None
+
+
 @app.post("/api/transactions/preview")
 def preview(body: PreviewIn, sid: int = Depends(auth)):
     """Parse speech, validate, and return what WOULD be saved. Never writes."""
@@ -470,6 +506,9 @@ def preview(body: PreviewIn, sid: int = Depends(auth)):
         d = P.detect(rest) | {"heard": text}
         if not body.customer_id:
             _split(d)
+        if not body.customer_id and not desc and "cash_part" not in d and (d["intent"] == "UNKNOWN" or _mixed(d) or (d["intent"] in ("CREDIT", "PAYMENT") and
+                (d["amount"] is None or (not d["name"] and not body.last_customer_id)))) and (g := _llm(text, [x["name"] for x in cs], next((x["name"] for x in cs if x["id"] == body.last_customer_id), None))):
+            d |= g | {"normalized": P.normalize(f"{g['name'] or ''} {g['amount'] or ''}"), "llm": True}  # rules got stuck: Claude read it; confirm step still guards
         if desc:  # "jiska 500 baaki hai" / "kal jo aaye the": find who from the ledger
             found = _described(c, sid, desc, cs)
             if not found:
