@@ -189,3 +189,30 @@ def test_onboarding_catalog_stock():
     assert not any(i["name"] == "Tamatar" for i in a.get("/api/catalog").json()["items"])  # added items leave the suggestions
     assert a.post("/api/stock/add", json={"text": "kuch nahi"}).status_code == 422
     assert a.post("/api/shop/profile", json={"shop_type": "dairy"}).json()["shop_type"] == "dairy"
+
+
+def test_change_split_expenses():
+    say = lambda t: c.post("/api/transactions/preview", json={"text": t}).json()
+    assert "153" in say("Customer ne 500 diye, bill 347 ka hai")["say"]
+    # expenses: one sentence, several items, categorised
+    p = say("Chai 30, auto 80, packing 50")
+    assert p["status"] == "expense" and p["amount"] == 160 and [e["category"] for e in p["expenses"]] == ["khana-peena", "aana-jaana", "packing"]
+    assert c.post("/api/expenses", json={"items": p["expenses"], "request_id": "ex1"}).status_code == 201
+    c.post("/api/expenses", json={"items": p["expenses"], "request_id": "ex1"})  # double tap: not saved twice
+    assert c.get("/api/dashboard").json()["today_expenses"] == 160
+    assert "160" in say("aaj kitna kharcha hua")["say"]
+    assert say("Ramesh 500")["status"] != "expense"
+    # split without a bill: credit part on khata, cash part as a cash sale
+    p = say("Suresh ka 1500 ka saman, 500 cash baaki udhaar")
+    assert p["status"] == "confirm" and p["amount"] == 1000 and p["cash_part"] == 500
+    cash0 = c.get("/api/dashboard").json()["today_cash_sales"]
+    r = c.post("/api/transactions", json={"customer_id": p["customer"]["id"], "type": "CREDIT", "amount": 1000, "description": p["items"], "cash_part": 500}).json()
+    assert r["customer"]["balance"] == p["new_balance"] and c.get("/api/dashboard").json()["today_cash_sales"] == cash0 + 500
+    # split and change inside a spoken bill
+    c.post("/api/inventory", json={"name": "Daal", "unit": "kg", "price": 100, "stock": 50})
+    p = say("Suresh ko 3 kilo daal")
+    lines = [{"item_id": l["item_id"], "qty": l["qty"]} for l in p["lines"]]
+    b = c.post("/api/bill", json={"text": "100 cash baaki udhaar", "lines": lines, "customer_id": p["customer"]["id"]}).json()
+    assert b["status"] == "bill_saved" and b["customer"]["balance"] == r["customer"]["balance"] + 200
+    b = c.post("/api/bill", json={"text": "cash, 500 diye", "lines": lines}).json()
+    assert b["status"] == "bill_saved" and "200" in b["say"]

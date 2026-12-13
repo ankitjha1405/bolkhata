@@ -378,7 +378,8 @@ def find_items(t: str, inv: list[dict], after: bool = False):
                 continue
             for i in range(len(ws) - L + 1):
                 w = " ".join(ws[i:i + L])
-                if _num(ws[i]) is not None or ws[i] in _UNITS or ws[i] in _STOP or ws[i] in _KEYWORDS:
+                counted = i and (ws[i - 1] in _UNITS | _GRAM or _num(ws[i - 1]) is not None)  # "3 kilo daal" is lentils, "daal do" is a verb
+                if _num(ws[i]) is not None or ws[i] in _UNITS or ws[i] in _STOP or (ws[i] in _KEYWORDS and not counted):
                     continue
                 s = SequenceMatcher(None, _ikey(w), key).ratio()
                 if s >= 0.8:
@@ -420,3 +421,97 @@ def find_items(t: str, inv: list[dict], after: bool = False):
 CASH_WORDS = _words(["cash", "nakad", "nagad", "nakd", "upi", "online", "paytm", "phonepe", "gpay", "paise de diye", "paisa de diya", "payment kar diya"])
 DONE_WORDS = _words(["bas", "itna hi", "itna hai", "ho gaya", "total", "kitna hua", "kul kitna", "bill banao", "bill"])
 STOCK_WORDS = _words(["kitna bacha", "kitni bachi", "kitne bache", "stock", "bacha hai", "bachi hai", "bache hai"])
+
+
+# ---- small helpers for change, split payments and expenses ----
+def _amount_runs(ws):
+    """Rupee-like number runs [(value, start, end)], skipping quantities ('2 kilo')."""
+    return [r for r in _runs(" ".join(ws)) if not (r[2] < len(ws) and ws[r[2]] in _UNITS | _GRAM)]
+
+
+def _near(runs, idx):
+    return min(runs, key=lambda r: min(abs(r[1] - idx), abs(r[2] - 1 - idx))) if runs else None
+
+
+def _at(ws, words):
+    """Index of the first word of the first phrase in `words` found in ws, else None."""
+    t = " ".join(ws)
+    for w in words:
+        m = re.search(rf"\b{re.escape(w)}\b", t)
+        if m:
+            return t[:m.start()].count(" ")
+    return None
+
+
+CHANGE_WORDS = _words(["change", "chutta", "chhutta", "chhutte", "wapas kitna", "kitna wapas", "kitne wapas", "kitna lautana", "kitne lautane", "baaki kitna lautana", "return kitna"])
+_PAID_WORDS = _words(["diye", "diya", "di", "de", "note", "paid", "mile", "mila"])
+
+
+def change_due(t: str):
+    """'customer ne 500 diye, bill 347 ka hai' -> (paid, bill, change) or None."""
+    ws = t.split()
+    runs = _amount_runs(ws)
+    if len(runs) != 2 or not (_has(t, CHANGE_WORDS) or (_has(t, ["bill"]) and _has(t, _PAID_WORDS))):
+        return None
+    b = _at(ws, ["bill"])
+    bill = _near(runs, b)[0] if b is not None else min(runs)[0]
+    paid = next(r[0] for r in runs if r[0] != bill) if runs[0][0] != runs[1][0] else bill
+    return (paid, bill, round(paid - bill, 2)) if paid >= bill else None
+
+
+UDHAR_WORDS = _words(["udhaar", "udhar", "udaar", "credit", "khate mein", "baaki"])
+
+
+def split_pay(t: str, total: float | None = None):
+    """'1500 mein se 500 cash aur 1000 udhaar' / (bill total known) '500 cash baaki udhaar' -> (cash, credit, total) or None."""
+    ws = t.split()
+    ci, ui = _at(ws, CASH_WORDS), _at(ws, UDHAR_WORDS)
+    if ci is None or ui is None:
+        return None
+    runs = _amount_runs(ws)
+    cash = _near(runs, ci)
+    credit = _near([r for r in runs if r is not cash], ui)
+    if credit and cash and abs(credit[1] - ui) > abs(cash[1] - ui) + 2:
+        credit = None  # that number belongs to the cash side
+    rest = [r for r in runs if r is not cash and r is not credit]
+    total = total or (max(rest)[0] if rest else None) or ((cash[0] if cash else 0) + (credit[0] if credit else 0))
+    c = cash[0] if cash else (total - credit[0] if credit else None)
+    u = credit[0] if credit else (total - c if c is not None else None)
+    if c is None or u is None or c < 0 or u <= 0 or abs(c + u - total) > 0.01:
+        return None
+    return (round(c, 2), round(u, 2), round(total, 2))
+
+
+EXPENSE_WORDS = _words(["kharcha", "kharche", "kharch", "kharchaa", "expense", "expenses"])
+EXPENSE_QUERY = _words(["kitna kharcha", "kharcha kitna", "kitne kharche", "kharche kitne", "expense kitna", "kya kya kharcha"])
+EXPENSE_CATS = {
+    "khana-peena": ["chai", "nashta", "khana", "pani", "coffee", "lunch", "dinner", "samosa"],
+    "aana-jaana": ["auto", "rickshaw", "riksha", "petrol", "diesel", "bhada", "kiraya gadi", "transport", "bus", "tempo", "taxi"],
+    "packing": ["packing", "polythene", "panni", "thaili", "carry bag", "bag", "dibba", "tape"],
+    "dukaan ke bill": ["bijli", "light", "kiraya", "rent", "wifi", "recharge", "phone", "paani bill"],
+    "majdoori": ["majdoori", "mazdoori", "palledari", "salary", "pagaar", "helper", "safai", "kaam wala"],
+}
+_EXP_SKIP = set(_words(["aaj", "ka", "ki", "ke", "hua", "hue", "lage", "laga", "lagi", "rupaye", "rs", "aur", "mein", "pe", "par", "diya", "diye", "de", "ho", "gaya", "gaye", "likho", "likh", "do", "karo"]))
+_CAT = {_short(w): k for k, ws in EXPENSE_CATS.items() for w in ws}
+
+
+def expenses(t: str):
+    """'kharcha: chai 30, auto 80, packing 50' -> [{label, amount, category}] or None.
+    Without the word 'kharcha', every label must be a known expense word (so 'Ramesh 500' stays a khata entry)."""
+    ws = [w for w in t.split() if w not in EXPENSE_WORDS and w not in _EXP_SKIP]
+    runs = _amount_runs(ws)
+    if not runs:
+        return None
+    before = ws[:runs[0][1]]
+    segs = []
+    for k, r in enumerate(runs):  # label before each amount ("chai 30"), or after it ("30 ki chai") when nothing comes first
+        lo = runs[k - 1][2] if k else 0
+        hi = runs[k + 1][1] if k + 1 < len(runs) else len(ws)
+        label = ws[lo:r[1]] if before else ws[r[2]:hi]
+        segs.append((" ".join(label), r[0]))
+    out = [{"label": l, "amount": a, "category": next((_CAT[w] for w in l.split() if w in _CAT), "aur")} for l, a in segs if l]
+    if len(out) != len(segs) or not out:
+        return None
+    if not _has(t, EXPENSE_WORDS) and any(o["category"] == "aur" for o in out):
+        return None
+    return out

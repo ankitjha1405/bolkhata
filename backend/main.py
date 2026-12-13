@@ -84,6 +84,8 @@ def init():
           aliases TEXT, unit TEXT NOT NULL DEFAULT 'pc', price REAL NOT NULL CHECK(price >= 0), stock REAL NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS sales(id INTEGER PRIMARY KEY, shop_id INTEGER NOT NULL REFERENCES shops(id), customer_id INTEGER REFERENCES customers(id),
           mode TEXT NOT NULL CHECK(mode IN ('cash','credit')), total REAL NOT NULL, items TEXT NOT NULL, created_at TEXT NOT NULL, request_id TEXT UNIQUE);
+        CREATE TABLE IF NOT EXISTS expenses(id INTEGER PRIMARY KEY, shop_id INTEGER NOT NULL REFERENCES shops(id), label TEXT NOT NULL,
+          category TEXT NOT NULL, amount REAL NOT NULL CHECK(amount > 0), created_at TEXT NOT NULL, request_id TEXT UNIQUE);
         CREATE TABLE IF NOT EXISTS app_secret(id INTEGER PRIMARY KEY, value TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS customers(id INTEGER PRIMARY KEY, name TEXT NOT NULL, phone TEXT,
           opening_balance REAL NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
@@ -339,7 +341,8 @@ def dashboard(sid: int = Depends(auth)):
         cs = customers(c, sid)
         s = lambda typ: c.execute(f"SELECT COALESCE(SUM(amount),0) FROM transactions WHERE type=? AND created_at>=? AND {MINE}", (typ, today, sid)).fetchone()[0]
         cash = c.execute("SELECT COALESCE(SUM(total),0) FROM sales WHERE shop_id=? AND mode='cash' AND created_at>=?", (sid, today)).fetchone()[0]
-        return {"today_credit": s("CREDIT"), "today_payments": s("PAYMENT"), "today_cash_sales": cash,
+        spent = c.execute("SELECT COALESCE(SUM(amount),0) FROM expenses WHERE shop_id=? AND created_at>=?", (sid, today)).fetchone()[0]
+        return {"today_credit": s("CREDIT"), "today_payments": s("PAYMENT"), "today_cash_sales": cash, "today_expenses": spent,
                 "total_outstanding": sum(max(x["balance"], 0) for x in cs), "customer_count": len(cs),
                 "recent": tx_rows(c, sid, limit=8)}
 
@@ -393,6 +396,67 @@ def get_customer(cid: int, sid: int = Depends(auth)):
         if not cs:
             raise HTTPException(404, T("Grahak nahi mila", "Customer not found"))
         return cs[0] | {"transactions": tx_rows(c, sid, "AND t.customer_id=?", (cid,), 500)}
+
+
+def _small_talk(c, sid, d, cs):
+    """Change to return, expenses, and 'X cash, Y udhaar' splits, before the khata flow."""
+    t = d["normalized"]
+    if (ch := P.change_due(t)):
+        paid, bill, back = ch
+        return {"status": "answer", "say": T(f"Bill {_fmt(bill)}, diye {_fmt(paid)}. {_fmt(back)} rupaye wapas dijiye." if back else "Poore paise mil gaye, kuch wapas nahi dena.",
+                                             f"Bill {_fmt(bill)}, paid {_fmt(paid)}. Give back {_fmt(back)} rupees." if back else "Exact amount, nothing to give back.")}
+    if P._has(t, P.EXPENSE_QUERY):
+        return {"status": "answer", "say": _expense_report(c, sid)}
+    if (ex := P.expenses(t)):
+        tot = sum(e["amount"] for e in ex)
+        return {"status": "expense", "expenses": ex, "amount": tot,
+                "say": T(f"{len(ex)} kharche, kul {_fmt(tot)} rupaye: ", f"{len(ex)} expenses, total {_fmt(tot)} rupees: ") + ", ".join(f"{e['label']} {_fmt(e['amount'])}" for e in ex) + T(". Likh doon?", ". Save them?")}
+    if (sp := P.split_pay(t)):
+        cash, credit, total = sp
+        d.update(intent="CREDIT", amount=credit, items=T(f"{_fmt(total)} ka bill: {_fmt(cash)} cash, {_fmt(credit)} udhaar", f"{_fmt(total)} bill: {_fmt(cash)} cash, {_fmt(credit)} credit"))
+        d["cash_part"] = cash  # the confirm flow below handles who / new customer; save() records the cash part as a sale
+    return None
+
+
+def _expense_report(c, sid):
+    rows = c.execute("SELECT category, SUM(amount) AS s FROM expenses WHERE shop_id=? AND created_at>=? GROUP BY category ORDER BY s DESC",
+                     (sid, _day_start())).fetchall()
+    if not rows:
+        return T("Aaj koi kharcha nahi likha gaya.", "No expenses recorded today.")
+    tot = sum(r["s"] for r in rows)
+    return T(f"Aaj ka kharcha {_fmt(tot)} rupaye: ", f"Today's expenses {_fmt(tot)} rupees: ") + ", ".join(f"{r['category']} {_fmt(r['s'])}" for r in rows) + "."
+
+
+def _day_start():
+    ist = timezone(timedelta(hours=5, minutes=30))
+    return datetime.now(ist).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc).isoformat(timespec="seconds")
+
+
+class ExpenseLine(BaseModel):
+    label: str = Field(min_length=1, max_length=60)
+    amount: float = Field(gt=0, le=1_000_000)
+    category: str = Field("aur", max_length=30)
+
+
+class ExpensesIn(BaseModel):
+    items: list[ExpenseLine] = Field(min_length=1, max_length=30)
+    request_id: str = Field(default_factory=lambda: uuid.uuid4().hex, max_length=64)
+
+
+@app.post("/api/expenses", status_code=201)
+def save_expenses(body: ExpensesIn, sid: int = Depends(auth)):
+    with db() as c:
+        if not c.execute("SELECT 1 FROM expenses WHERE request_id=? AND shop_id=?", (body.request_id + "-0", sid)).fetchone():
+            for i, e in enumerate(body.items):
+                c.execute("INSERT INTO expenses(shop_id,label,category,amount,created_at,request_id) VALUES(?,?,?,?,?,?)",
+                          (sid, e.label.strip(), e.category, e.amount, now(), f"{body.request_id}-{i}"))
+        return {"say": T("Ho gaya! ", "Done! ") + _expense_report(c, sid)}
+
+
+@app.get("/api/expenses")
+def list_expenses(sid: int = Depends(auth)):
+    with db() as c:
+        return [dict(r) for r in c.execute("SELECT * FROM expenses WHERE shop_id=? ORDER BY created_at DESC, id DESC LIMIT 200", (sid,))]
 
 
 class PreviewIn(BaseModel):
@@ -468,6 +532,8 @@ def preview(body: PreviewIn, sid: int = Depends(auth)):
         text = P.best_guess([body.text, *[a[:500] for a in body.alternatives]], cs)
         rest, desc = P.describe(text) if not body.customer_id else (text, None)
         d = P.detect(rest) | {"heard": text}
+        if not body.customer_id and (x := _small_talk(c, sid, d, cs)):
+            return d | x
         if not body.customer_id and (b := _bill_route(c, sid, text, d, cs)):
             return d | b
         if desc and d["intent"] in ("NOTE", "MISSED"):  # a note about "woh uncle" is fine without knowing who
@@ -558,6 +624,8 @@ def preview(body: PreviewIn, sid: int = Depends(auth)):
         a = _fmt(d["amount"])
         say = (T(f"{m['name']} ke khate mein {a} rupaye jod doon?", f"Add {a} rupees credit to {m['name']}'s account?") if d["intent"] == "CREDIT"
                else T(f"{m['name']} se {a} rupaye jama kar loon?", f"Record {a} rupees received from {m['name']}?"))
+        if d.get("cash_part"):
+            say = T(f"{_fmt(d['cash_part'])} cash mila. Baaki {a} rupaye {m['name']} ke khate mein jod doon?", f"{_fmt(d['cash_part'])} received in cash. Add the remaining {a} rupees to {m['name']}'s account?")
         if dup:
             say = T(f"Dhyaan dein, yahi entry abhi kuch der pehle bhi hui thi. {say}", f"Careful, the same entry was made a few minutes ago. {say}")
         risk = _risk(c, m, m["balance"] + delta) if d["intent"] == "CREDIT" else None
@@ -716,7 +784,8 @@ class BillIn(BaseModel):
     text: str = Field("", max_length=500)
     lines: list[Line] = Field(default_factory=list, max_length=100)
     customer_id: int | None = None
-    mode: str | None = Field(None, pattern="^(cash|credit)$")
+    mode: str | None = Field(None, pattern="^(cash|credit|split)$")
+    cash_part: float | None = Field(None, gt=0)  # split: paid in cash now, the rest goes on udhaar
     request_id: str = Field(default_factory=lambda: uuid.uuid4().hex, max_length=64)
 
 
@@ -764,12 +833,16 @@ def _bill(c, sid, body: BillIn):
     lines = [{"item_id": i, "name": inv[i]["name"], "unit": inv[i]["unit"], "qty": round(q, 3), "price": inv[i]["price"],
               "amount": round(q * inv[i]["price"], 2), "stock": inv[i]["stock"]} for i, q in qty.items()]
     total = round(sum(l["amount"] for l in lines), 2)
-    out = {"status": "bill", "lines": lines, "total": total, "customer": cust, "mode": mode}
+    cash_part = body.cash_part
+    if not found and body.mode is None and (sp := P.split_pay(rest_t, total)):  # "500 cash, baaki udhaar"
+        mode, cash_part = "split", sp[0]
+    paid = P.parse_amount(rest_t) if mode == "cash" and not found else None  # "cash, 500 diye" -> change
+    out = {"status": "bill", "lines": lines, "total": total, "customer": cust, "mode": mode, "cash_part": cash_part}
     if not lines:
         return out | {"status": "bill_cancelled" if not t else "bill", "say": T("Kaunsa saaman? List wale naam boliye, jaise ek kilo aloo.", "Which items? Say names from your list, like one kilo potatoes.")}
     short = [l for l in lines if l["qty"] > l["stock"]]
     warn = " ".join(T(f"{l['name']} stock mein sirf {_q(max(l['stock'], 0), l['unit'])} hai.", f"Only {_q(max(l['stock'], 0), l['unit'])} of {l['name']} in stock.") for l in short)
-    if mode == "credit" and not cust:
+    if mode in ("credit", "split") and not cust:
         return out | {"say": T(f"Kul {_fmt(total)} rupaye. Kiske khate mein likhoon?", f"Total {_fmt(total)} rupees. Whose account should I add it to?")}
     if not mode:
         said = ", ".join(f"{_q(l['qty'], l['unit'])} {l['name']}" for l in lines[-len(found):] or lines) if found else ""
@@ -781,9 +854,17 @@ def _bill(c, sid, body: BillIn):
         return out | {"status": "bill_saved", "say": T("Yeh bill pehle hi save ho chuka hai.", "This bill is already saved.")}
     note = ", ".join(f"{_q(l['qty'], l['unit'])} {l['name']}" for l in lines)[:200]
     c.execute("INSERT INTO sales(shop_id,customer_id,mode,total,items,created_at,request_id) VALUES(?,?,?,?,?,?,?)",
-              (sid, cust["id"] if cust else None, mode, total, note, now(), body.request_id))
+              (sid, cust["id"] if cust else None, "cash" if mode == "split" else mode, cash_part if mode == "split" else total, note, now(), body.request_id))  # split: the sale row is the cash part
     for l in lines:
         c.execute("UPDATE inventory SET stock=stock-? WHERE id=? AND shop_id=?", (l["qty"], l["item_id"], sid))
+    if mode == "split":
+        credit = round(total - cash_part, 2)
+        c.execute("INSERT INTO transactions(customer_id,type,amount,description,created_at,request_id) VALUES(?,?,?,?,?,?)",
+                  (cust["id"], "CREDIT", credit, f"{note} ({_fmt(cash_part)} cash)"[:200], now(), body.request_id))
+        cust = customers(c, sid, cust["id"])[0]
+        return out | {"status": "bill_saved", "customer": cust, "receipt_link": _wa(cust, _receipt_text(cust, "CREDIT", credit, note)),
+                      "say": T(f"Ho gaya! {_fmt(cash_part)} cash, aur {_fmt(credit)} {cust['name']} ke khate mein. Ab kul baaki {_fmt(cust['balance'])} rupaye.",
+                               f"Done! {_fmt(cash_part)} in cash and {_fmt(credit)} added to {cust['name']}'s account. Total due now {_fmt(cust['balance'])} rupees.")}
     if mode == "credit":
         c.execute("INSERT INTO transactions(customer_id,type,amount,description,created_at,request_id) VALUES(?,?,?,?,?,?)",
                   (cust["id"], "CREDIT", total, note, now(), body.request_id))
@@ -791,7 +872,8 @@ def _bill(c, sid, body: BillIn):
         return out | {"status": "bill_saved", "customer": cust, "receipt_link": _wa(cust, _receipt_text(cust, "CREDIT", total, note)),
                       "say": T(f"Ho gaya! {_fmt(total)} rupaye {cust['name']} ke khate mein. Ab kul baaki {_fmt(cust['balance'])} rupaye.", f"Done! {_fmt(total)} rupees added to {cust['name']}'s account. Total due now {_fmt(cust['balance'])} rupees.")
                       if cust["balance"] >= 0 else T(f"Ho gaya! Advance se kata, {cust['name']} ka {_fmt(-cust['balance'])} rupaye advance bacha hai.", f"Done! Taken from the advance; {cust['name']} still has {_fmt(-cust['balance'])} rupees in advance.")}
-    return out | {"status": "bill_saved", "say": T(f"Ho gaya! {_fmt(total)} rupaye cash. Stock update kar diya.", f"Done! {_fmt(total)} rupees cash. Stock updated.")}
+    back = T(f" {_fmt(paid - total)} rupaye wapas dijiye.", f" Give back {_fmt(paid - total)} rupees.") if paid and paid > total else ""
+    return out | {"status": "bill_saved", "say": T(f"Ho gaya! {_fmt(total)} rupaye cash.{back} Stock update kar diya.", f"Done! {_fmt(total)} rupees cash.{back} Stock updated.")}
 
 
 class TtsIn(BaseModel):
@@ -838,6 +920,7 @@ class TxIn(BaseModel):
     amount: float = Field(gt=0, le=1_000_000)
     description: str | None = Field(None, max_length=200)
     request_id: str = Field(default_factory=lambda: uuid.uuid4().hex, max_length=64)
+    cash_part: float | None = Field(None, gt=0, le=1_000_000)  # split bill: this much was paid in cash, recorded as a cash sale
 
 
 @app.post("/api/transactions", status_code=201)
@@ -859,6 +942,9 @@ def save(body: TxIn, sid: int = Depends(auth)):
             raise HTTPException(404, T("Grahak nahi mila", "Customer not found"))
         c.execute("INSERT INTO transactions(customer_id,type,amount,description,created_at,request_id) VALUES(?,?,?,?,?,?)",
                   (cid, body.type, body.amount, body.description, now(), body.request_id))
+        if body.cash_part and body.type == "CREDIT":
+            c.execute("INSERT INTO sales(shop_id,customer_id,mode,total,items,created_at,request_id) VALUES(?,?,'cash',?,?,?,?)",
+                      (sid, cid, body.cash_part, (body.description or "split")[:200], now(), body.request_id + "-cash"))
         cust = customers(c, sid, cid)[0]
         return {"customer": cust, "receipt_link": _wa(cust, _receipt_text(cust, body.type, body.amount, body.description)),
                 "say": T(f"Ho gaya! {cust['name']} ka total udhaar ab {_fmt(cust['balance'])} rupaye hai.", f"Done! {cust['name']} now owes {_fmt(cust['balance'])} rupees in total.")}

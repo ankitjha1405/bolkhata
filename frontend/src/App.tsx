@@ -388,6 +388,8 @@ function Overview({ dash, seeAll, onStart }: { dash: Dashboard | null; seeAll: (
         <Stat label={tr('Aaj mila', 'Received today')} value={v(dash?.today_payments)} sub={tr('Jama hua', 'Paid in')} kind="got" />
         <Stat label={tr('Kul baaki udhaar', 'Total due')} value={v(dash?.total_outstanding)} sub={tr('Grahakon se lena hai', 'To collect from customers')} kind="gold" />
         <Stat label={tr('Grahak', 'Customers')} value={dash ? String(dash.customer_count) : '…'} sub={tr('Khate mein', 'In your ledger')} kind="navy" />
+        <Stat label={tr('Aaj cash bikri', 'Cash sales today')} value={v(dash?.today_cash_sales ?? 0)} sub={tr('Cash mein bika', 'Sold for cash')} kind="got" />
+        <Stat label={tr('Aaj ka kharcha', 'Expenses today')} value={v(dash?.today_expenses ?? 0)} sub={tr('Chai, auto, packing…', 'Tea, travel, packing…')} kind="due" />
       </div>
       <section>
         <SectionHead title={tr('Recent transactions', 'Recent transactions')} action={<button onClick={seeAll} className="h-10 font-display text-[15px] font-bold text-navy underline">{tr('Sab dekho', 'See all')}</button>} />
@@ -494,7 +496,7 @@ function Assistant({ lang, onSaved, openCustomer, shopOpen, setShopOpen, startTi
         }
         if (!ok) { setPreview(null); await say(tr('Theek hai, entry radd kar di.', 'Okay, entry cancelled.')); break }
         try {
-          const r = await api.save({ customer_id: p.customer?.id, new_customer_name: p.customer ? undefined : p.name!, type: p.intent, amount: p.amount!, description: p.items || text, request_id: requestId })
+          const r = await api.save({ customer_id: p.customer?.id, new_customer_name: p.customer ? undefined : p.name!, type: p.intent, amount: p.amount!, description: p.items || text, request_id: requestId, cash_part: p.cash_part ?? undefined })
           setPreview(null); setSaved(r.customer); onSaved()
           if (r.customer.phone) setLink({ href: r.receipt_link, label: tr(`${r.customer.name} ko WhatsApp receipt bhejo`, `Send WhatsApp receipt to ${r.customer.name}`) })
           await say(r.say)
@@ -519,7 +521,7 @@ function Assistant({ lang, onSaved, openCustomer, shopOpen, setShopOpen, startTi
           const a = await ask()
           if (session.current !== id) return
           try {
-            b = await api.bill({ text: a, lines: b.lines.map((l) => ({ item_id: l.item_id, qty: l.qty })), customer_id: b.customer?.id, mode: b.mode, request_id: requestId })
+            b = await api.bill({ text: a, lines: b.lines.map((l) => ({ item_id: l.item_id, qty: l.qty })), customer_id: b.customer?.id, mode: b.mode, cash_part: b.cash_part, request_id: requestId })
           } catch (e) { await say(`Error: ${(e as Error).message}`); continue }
           if (session.current !== id) return
           setHeard(a); setPreview({ ...p, ...b, intent: 'CREDIT', customer: b.customer ?? undefined })
@@ -532,6 +534,13 @@ function Assistant({ lang, onSaved, openCustomer, shopOpen, setShopOpen, startTi
           if (b.customer) { setSaved(b.customer); lastCustomer.current = b.customer.id }
           if (b.customer?.phone && b.receipt_link) setLink({ href: b.receipt_link, label: tr(`${b.customer.name} ko WhatsApp receipt bhejo`, `Send WhatsApp receipt to ${b.customer.name}`) })
         }
+        break
+      }
+      case 'expense': {
+        const ok = await yesNo(id)
+        if (ok === null) return
+        if (!ok) { setPreview(null); await say(tr('Theek hai, kharcha nahi likha.', 'Okay, expenses not saved.')); break }
+        try { const r = await api.expenses(p.expenses!, requestId); setPreview(null); onSaved(); await say(r.say) } catch (e) { await say(`Error: ${(e as Error).message}`) }
         break
       }
       case 'missing_item': { const a = await ask(); if (session.current === id) return handle(text, id, customerId, a); return }
@@ -655,6 +664,21 @@ function Assistant({ lang, onSaved, openCustomer, shopOpen, setShopOpen, startTi
             <button onClick={() => reply('cancel')} className="btn-line">{tr('Radd', 'Cancel')}</button>
             <button onClick={() => reply('udhaar')} className="btn-line flex-1">{tr('Udhaar', 'Credit')}</button>
             <button onClick={() => reply('cash')} className="btn-red flex-1">{tr('Cash', 'Cash')}</button>
+          </div>
+        </div>
+      )}
+      {preview?.status === 'expense' && (
+        <div className="card w-full p-4 text-left">
+          <div className="eyebrow mb-1">{tr('Kharcha', 'Expenses')}</div>
+          <ul>{preview.expenses!.map((e, i) => (
+            <li key={i} className="flex items-center justify-between gap-3 border-b border-line py-2.5">
+              <span><b className="capitalize">{e.label}</b> <span className="tag ml-1 bg-mist text-[10px] text-navy">{e.category}</span></span>
+              <span className="font-mono font-semibold text-due">−{rs(e.amount)}</span>
+            </li>))}</ul>
+          <div className="flex justify-between pt-3 font-display text-lg font-extrabold"><span>{tr('Kul', 'Total')}</span><span className="font-mono">{rs(preview.amount!)}</span></div>
+          <div className="mt-4 flex gap-3">
+            <button onClick={() => reply('nahi')} className="btn-line">{tr('Nahi', 'No')}</button>
+            <button onClick={() => reply('haan')} className="btn-red flex-1">{tr('Haan, likh do', 'Yes, save')}</button>
           </div>
         </div>
       )}
