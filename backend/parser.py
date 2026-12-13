@@ -71,7 +71,7 @@ YES = _words(["haan", "han", "ha", "ji", "yes", "theek", "sahi", "kar do", "jod 
 NO = _words(["nahi", "nahin", "nai", "na", "no", "cancel", "mat", "galat", "ruko", "radd"])
 _STOP = set(_words(["ko", "ne", "se", "ka", "ki", "ke", "pe", "par", "ji", "bhai", "rupaye", "rupay", "rupee", "rupees", "rs", "ru",
                     "aaj", "maine", "mujhe", "mera", "meri", "naam", "sabka", "sab", "aur", "abhi", "kal",
-                    "account", "khaate", "me", "mein", "main", "mai", "karo", "kar", "do", "dijiye", "please", "plz", "wala", "wale", "dukan", "dukaan", "shop"]))
+                    "account", "khaate", "me", "mein", "main", "mai", "karo", "kar", "do", "dijiye", "please", "plz", "wala", "wale", "dukan", "dukaan", "shop", "to", "for", "from", "of", "in", "the", "a", "rs", "rupees"]))
 _DESCRIBE = set(_words(["woh", "wo", "vo", "jo", "jiska", "jinka", "jiske", "jinke", "jisko", "wala", "wali", "wale", "aaye", "aayi",
                          "aaya", "the", "thi", "tha", "pichle", "hafte", "kal", "parso", "subah", "shaam", "uncle", "aunty", "customer", "grahak"]))
 PRONOUNS = set(_words(["uske", "usko", "uska", "uski", "unke", "unko", "unka", "iske", "isko", "iska", "wahi", "usi", "unhi", "same"]))
@@ -88,7 +88,23 @@ def normalize(text: str) -> str:
     t = re.sub(r"(\d)k\b", r"\1 k", t)  # "2k" -> "2 k"
     t = re.sub(r"[^\w\s.]", " ", t)
     t = re.sub(r"(?<!\d)\.|\.(?!\d)", " ", t)  # keep decimal points only
-    return _short(re.sub(r"\s+", " ", t).strip())
+    t = " ".join(_short(_EN.get(w, w)) for w in _short(re.sub(r"\s+", " ", t).strip()).split())
+    for a, b in _PHRASE:
+        t = re.sub(rf"\b{_short(a)}\b", _short(b), t)
+    return t
+
+
+# Chrome's Hindi recogniser writes English words in Devanagari; translit turns them back into these spellings.
+_EN = {"pement": "payment", "pemant": "payment", "kredit": "credit", "kredita": "credit", "ritarn": "return", "ritern": "return",
+       "akaunt": "account", "ekaunt": "account", "kesh": "cash", "kaish": "cash", "pending": "pending", "pendinga": "pending",
+       "bil": "bill", "men": "mein", "die": "diye", "kie": "kiye", "lie": "liye", "bad": "baad", "yupiai": "upi", "online": "online",
+       "ed": "add", "aid": "add", "baikens": "balance", "bailens": "balance", "baileans": "balance", "dyu": "due", "pe": "pe"}
+# everyday ways of saying udhaar / paid, mapped onto words the intent lists already know
+_PHRASE = [("baad mein (dega|degi|denge|dunga|dungi|de dega|de degi|de denge|dene ka)", "udhaar"),
+           ("(likh lo|likh do|likh dena|note kar lo|note karo|chadha do|charha do|khate mein daal do|account mein daal do)", "likh"),
+           ("(pending|due|baki rakha|baki rakho|baki hai uska|kal dega|kal degi|kal denge)", "udhaar"),
+           ("(return kiya|return kiye|return kar diya|wapas kiya|wapas kiye|de gaya|de gayi|de gaye|chuka diya|clear kar diya|clear kiya)", "jama"),
+           ("(gave|returned|cleared|settled)", "paid"), ("(took|bought|owes|on credit)", "credit")]
 
 
 def _has(t: str, words) -> bool:

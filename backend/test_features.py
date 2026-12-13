@@ -172,3 +172,12 @@ def test_multi_with_new_names():
     p = c.post("/api/transactions/preview", json={"text": "Gopal ko 200, Harish ne 500 diye"}).json()
     assert p["status"] == "multi" and [(e["name"], e["amount"], e["customer"]) for e in p["entries"]] == [("Gopal", 200, None), ("Harish", 500, None)]
     assert c.post("/api/transactions/preview", json={"text": "Suresh ka 1500 ka saman, 500 cash baaki udhaar"}).json()["status"] == "confirm"  # a split, not two entries
+
+
+def test_everyday_and_english_phrases():
+    from parser import detect
+    for s, intent, amt in [("रामू 1000 बाद में देगा", "CREDIT", 1000), ("रामू के नाम 1000 लिख लो", "CREDIT", 1000), ("रामू को 1000 का क्रेडिट दे दो", "CREDIT", 1000),
+                           ("रामू ने 500 पेमेंट किया", "PAYMENT", 500), ("रामू ने 500 रिटर्न किए", "PAYMENT", 500), ("add 1000 to ramu account", "CREDIT", 1000),
+                           ("Ramu took 1000", "CREDIT", 1000), ("ramu gave 500", "PAYMENT", 500), ("रामू को 1000 पेंडिंग", "CREDIT", 1000)]:
+        d = detect(s)
+        assert (d["intent"], d["name"], d["amount"]) == (intent, "ramu", amt), s

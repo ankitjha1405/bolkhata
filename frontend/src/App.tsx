@@ -588,7 +588,7 @@ function Assistant({ lang, onSaved, openCustomer, setShopOpen, startTick = 0 }: 
       {!confirming && <>
         <div className="flex flex-col items-center gap-3">
           <div className="hidden font-display text-[44px] font-extrabold leading-[1.12] tracking-[-0.03em] text-navy [text-wrap:balance] md:block">{tr('Aap bolo, khata likhega.', 'You speak, the ledger writes.')}</div>
-          <p className="max-w-[460px] text-base leading-relaxed text-muted md:text-[17px]">{tr('Rakam, grahak ka naam, aur udhaar ya jama. Hindi ya Hinglish, jaise aap bolte ho.', 'Amount, customer name, and credit or payment. Just say it the way you talk.')}</p>
+          <p className="max-w-[460px] text-base leading-relaxed text-muted md:text-[17px]">{tr('Jaise aap bolte ho: "Ramu ke naam 1000 likh lo", "Ramu 1000 baad mein dega", "Ramu ne 500 de diye". Hindi ya English, dono chalega.', 'Say it your way: "Ramu took 1000", "Add 1000 to Ramu", "Ramu paid 500". Hindi or English both work.')}</p>
         </div>
         <button
           onClick={() => (phase === 'idle' ? start() : phase === 'waiting' && micOk ? hear() : phase === 'listening' ? (heard ? listener.current?.stop() : undefined) : stop())}
