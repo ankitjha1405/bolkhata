@@ -983,6 +983,38 @@ def history(customer_id: int | None = None, limit: int = 100, sid: int = Depends
 
 
 
+class TxEdit(BaseModel):
+    customer_id: int
+    type: str = Field(pattern="^(CREDIT|PAYMENT)$")
+    amount: float = Field(gt=0, le=1_000_000)
+    description: str | None = Field(None, max_length=200)
+
+
+def _own_tx(c, sid, tid):
+    if not c.execute("SELECT 1 FROM transactions t JOIN customers c ON c.id=t.customer_id WHERE t.id=? AND c.shop_id=?", (tid, sid)).fetchone():
+        raise HTTPException(404, T("Entry nahi mili", "Entry not found"))
+
+
+@app.post("/api/transactions/{tid}")
+def edit_tx(tid: int, body: TxEdit, sid: int = Depends(auth)):
+    """Fix a misheard entry: customer, udhaar/jama, amount, note. Balances are computed from entries, so they follow."""
+    with db() as c:
+        _own_tx(c, sid, tid)
+        if not customers(c, sid, body.customer_id):
+            raise HTTPException(404, T("Grahak nahi mila", "Customer not found"))
+        c.execute("UPDATE transactions SET customer_id=?, type=?, amount=?, description=? WHERE id=?",
+                  (body.customer_id, body.type, body.amount, (body.description or "").strip() or None, tid))
+        return tx_rows(c, sid, "AND t.id=?", (tid,), 1)[0]
+
+
+@app.post("/api/transactions/{tid}/delete")
+def delete_tx(tid: int, sid: int = Depends(auth)):
+    with db() as c:
+        _own_tx(c, sid, tid)
+        c.execute("DELETE FROM transactions WHERE id=?", (tid,))
+        return {"ok": True}
+
+
 @app.post("/api/amount")
 def amount(body: YesNoIn, sid: int = Depends(auth)):
     """A spoken price ('saadhe teen sau', '900 rupaye') -> number."""

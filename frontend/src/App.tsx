@@ -213,7 +213,7 @@ function Ledger({ shop: me, logout, lang, setLang, autoOpen }: { shop: Shop | nu
             ? <CustomerDetail id={openCustomer} tick={tick} back={() => setOpenCustomer(null)} onStart={talk} onSaved={refresh} />
             : <Customers tick={tick} open={setOpenCustomer} onCreated={refresh} total={dash?.total_outstanding} onStart={talk} />)}
           {page === 'items' && <Items lang={lang} />}
-          {page === 'transactions' && <Transactions tick={tick} onStart={talk} />}
+          {page === 'transactions' && <Transactions tick={tick} onStart={talk} onChanged={refresh} />}
           {page === 'settings' && <Settings me={me} logout={logout} lang={lang} setLang={setLang} shopOpen={shopOpen} busy={shopBusy} onClose={() => shop('close')} />}
         </div>
       </main>
@@ -290,13 +290,15 @@ function Stat({ label, value, sub, kind }: { label: string; value: string; sub?:
 }
 
 /** One ledger row: table on desktop, two-line card row on phone. */
-function TxRow({ t, showName = true, clock = false }: { t: Tx; showName?: boolean; clock?: boolean }) {
+function TxRow({ t, showName = true, clock = false, onChanged }: { t: Tx; showName?: boolean; clock?: boolean; onChanged?: () => void }) {
   const tr = useT()
+  const [editing, setEditing] = useState(false)
   const g = tagOf(t.type === 'CREDIT', tr)
   const note = t.description || (t.type === 'CREDIT' ? tr('Udhaar diya', 'Credit given') : tr('Payment mila', 'Payment received'))
   const at = clock ? time(t.created_at) : when(t.created_at)
   return (
-    <li className="grid min-h-16 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-b border-line py-2 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_130px_90px_140px] md:gap-4">
+    <li onClick={onChanged && !editing ? () => setEditing(true) : undefined} title={onChanged ? tr('Badalne ke liye dabaiye', 'Tap to edit') : undefined}
+      className={`${onChanged && !editing ? 'cursor-pointer hover:bg-mist/40 ' : ''}grid min-h-16 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-b border-line py-2 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_130px_90px_140px] md:gap-4`}>
       <div className="min-w-0">
         <div className="truncate text-base font-semibold md:text-[17px]">{showName ? t.customer_name : note}</div>
         <div className="truncate text-[13px] text-muted md:hidden">{showName ? `${note} · ` : ''}<span className="font-mono">{at}</span></div>
@@ -308,8 +310,47 @@ function TxRow({ t, showName = true, clock = false }: { t: Tx; showName?: boolea
         <div className={`font-mono text-base font-semibold md:text-[17px] ${g.text}`}>{g.sign}{rs(t.amount)}</div>
         <span className={`tag px-1.5 py-0.5 text-[10px] md:hidden ${g.cls}`}>{g.tag}</span>
       </div>
+      {editing && onChanged && <TxEditor t={t} close={() => setEditing(false)} onChanged={onChanged} />}
       {t.spoken && <div className="col-span-full -mt-1 text-[13px] italic text-muted">🎙 {tr('Bola', 'Said')}: “{t.spoken}”</div>}
     </li>
+  )
+}
+
+/** Fix a misheard entry: customer, udhaar/jama, amount, note, or delete it. */
+function TxEditor({ t, close, onChanged }: { t: Tx; close: () => void; onChanged: () => void }) {
+  const tr = useT()
+  const [list, setList] = useState<Customer[]>([])
+  const [f, setF] = useState({ customer_id: t.customer_id, type: t.type, amount: String(t.amount), description: t.description ?? '' })
+  const [err, setErr] = useState('')
+  useEffect(() => { api.customers().then(setList).catch(() => {}) }, [])
+  const save = (e: React.FormEvent) => {
+    e.preventDefault()
+    api.editTx(t.id, { customer_id: f.customer_id, type: f.type, amount: Number(f.amount), description: f.description || null }).then(() => { close(); onChanged() }).catch((e) => setErr(e.message))
+  }
+  const del = () => { if (confirm(tr(`Yeh entry (${rs(t.amount)}) hata dein?`, `Delete this entry (${rs(t.amount)})?`))) api.deleteTx(t.id).then(() => { close(); onChanged() }).catch((e) => setErr(e.message)) }
+  const cls = 'h-11 rounded-[10px] border border-line bg-white px-3 outline-none focus:border-navy'
+  return (
+    <form onSubmit={save} onClick={(e) => e.stopPropagation()} className="col-span-full my-2 grid gap-2 rounded-xl border border-line bg-paper p-3 text-left sm:grid-cols-2">
+      <label className="grid gap-1 text-sm text-muted">{tr('Grahak', 'Customer')}
+        <select className={cls} value={f.customer_id} onChange={(e) => setF({ ...f, customer_id: Number(e.target.value) })}>
+          {(list.some((c) => c.id === t.customer_id) ? list : [{ id: t.customer_id, name: t.customer_name } as Customer, ...list]).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+        </select></label>
+      <label className="grid gap-1 text-sm text-muted">{tr('Rakam ₹', 'Amount ₹')}
+        <input required className={cls} type="number" min="1" step="any" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></label>
+      <div className="flex gap-2 sm:col-span-2" role="radiogroup" aria-label={tr('Entry ka type', 'Entry type')}>
+        {(['CREDIT', 'PAYMENT'] as const).map((k) => <button type="button" key={k} role="radio" aria-checked={f.type === k} onClick={() => setF({ ...f, type: k })}
+          className={`h-11 flex-1 rounded-[10px] border font-semibold ${f.type === k ? (k === 'CREDIT' ? 'border-due bg-due-soft text-due' : 'border-got bg-got-soft text-got') : 'border-line bg-white text-muted'}`}>
+          {k === 'CREDIT' ? tr('Udhaar diya', 'Credit given') : tr('Payment mila', 'Payment received')}</button>)}
+      </div>
+      <label className="grid gap-1 text-sm text-muted sm:col-span-2">{tr('Note', 'Note')}
+        <input className={cls} maxLength={200} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} /></label>
+      {err && <p className="text-sm text-due sm:col-span-2">{err}</p>}
+      <div className="flex flex-wrap gap-2 sm:col-span-2">
+        <button className="btn-red h-11 flex-1">{tr('Save karo', 'Save')}</button>
+        <button type="button" onClick={close} className="btn-line h-11">{tr('Rehne do', 'Cancel')}</button>
+        <button type="button" onClick={del} className="h-11 px-3 text-sm font-semibold text-due underline">{tr('Entry hatao', 'Delete entry')}</button>
+      </div>
+    </form>
   )
 }
 
@@ -902,7 +943,7 @@ function CustomerDetail({ id, tick, back, onStart, onSaved }: { id: number; tick
       </section>}
       <section>
         <SectionHead title={tr('Khata', 'Account')} />
-        <ul>{c.transactions.map((t) => <TxRow key={t.id} t={t} showName={false} />)}</ul>
+        <ul>{c.transactions.map((t) => <TxRow key={t.id} t={t} showName={false} onChanged={onSaved} />)}</ul>
         {!c.transactions.length && <EmptyState small art="book" onStart={onStart} title={tr(`${c.name} ka khata khaali hai`, `${c.name}'s account is empty`)} sub={tr('Pehla udhaar ya payment boliye.', 'Speak the first credit or payment.')} />}
       </section>
     </div>
@@ -973,7 +1014,7 @@ function Items({ lang }: { lang: Lang }) {
   )
 }
 
-function Transactions({ tick, onStart }: { tick: number; onStart: () => void }) {
+function Transactions({ tick, onStart, onChanged }: { tick: number; onStart: () => void; onChanged: () => void }) {
   const tr = useT()
   const [list, setList] = useState<Tx[]>([])
   const [f, setF] = useState<'all' | 'CREDIT' | 'PAYMENT'>('all')
@@ -988,7 +1029,7 @@ function Transactions({ tick, onStart }: { tick: number; onStart: () => void }) 
           <li key={t.id} className="list-none">
             {(i === 0 || day(rows[i - 1].created_at) !== day(t.created_at)) &&
               <div className="border-b-2 border-ink pb-1.5 pt-4 font-display text-base font-bold tracking-[-0.02em] text-navy md:pb-2.5 md:pt-5 md:text-[19px]">{day(t.created_at)}</div>}
-            <ul><TxRow t={t} clock /></ul>
+            <ul><TxRow t={t} clock onChanged={onChanged} /></ul>
           </li>
         ))}
       </ul>

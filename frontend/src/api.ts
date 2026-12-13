@@ -44,6 +44,8 @@ export const api = {
   me: () => call<Shop>('/auth/me'),
   dashboard: () => call<Dashboard>('/dashboard'),
   customers: (q = '') => call<Customer[]>(`/customers${q ? `?q=${encodeURIComponent(q)}` : ''}`),
+  editTx: (id: number, b: { customer_id: number; type: 'CREDIT' | 'PAYMENT'; amount: number; description: string | null }) => call<Tx>(`/transactions/${id}`, b),
+  deleteTx: (id: number) => call<{ ok: boolean }>(`/transactions/${id}/delete`, {}),
   customer: (id: number) => call<Customer & { transactions: Tx[]; reminders: Reminder[] }>(`/customers/${id}`),
   editCustomer: (id: number, b: { name: string; title: string; phone: string; relation: string }) => call<Customer>(`/customers/${id}`, b),
   createCustomer: (b: { name: string; phone?: string; opening_balance: number }) => call<Customer>('/customers', b),

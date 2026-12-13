@@ -324,3 +324,20 @@ def test_multi_new_people():
     assert got("Rohit ne 2 maggi aur 3 biscuit liye aur Sonu ne 1 kilo cheeni li") == [("Rohit", "CREDIT", 58), ("Sonu", "CREDIT", 45)]
     assert got("Rohit ne 2 maggi aur 1 kilo aata liya") == []  # one person, one bill
     assert got("Rohit ko 500, Sonu ko 300 aur Pinky ne 200 diye")[2] == ("Pinky", "PAYMENT", 200)
+
+
+def test_edit_and_delete_transaction():
+    cl = TestClient(main.app)
+    cl.headers["Authorization"] = "Bearer " + su(cl, {"shop_name": "T", "phone": "9000000303", "pin": "1234"}).json()["token"]
+    ramu = cl.post("/api/transactions", json={"new_customer_name": "Ramu", "type": "CREDIT", "amount": 500}).json()["customer"]
+    ankit = cl.post("/api/transactions", json={"new_customer_name": "Ankit", "type": "CREDIT", "amount": 10}).json()["customer"]
+    tid = cl.get(f"/api/transactions?customer_id={ramu['id']}").json()[0]["id"]
+    t = cl.post(f"/api/transactions/{tid}", json={"customer_id": ankit["id"], "type": "PAYMENT", "amount": 50, "description": "galti se"}).json()
+    assert t["customer_name"] == "Ankit" and t["type"] == "PAYMENT" and t["amount"] == 50
+    assert cl.get(f"/api/customers/{ankit['id']}").json()["balance"] == 10 - 50
+    assert cl.get(f"/api/customers/{ramu['id']}").json()["balance"] == 0
+    assert cl.post(f"/api/transactions/{tid}/delete").json()["ok"]
+    assert cl.get(f"/api/customers/{ankit['id']}").json()["balance"] == 10
+    other = TestClient(main.app)
+    other.headers["Authorization"] = "Bearer " + su(other, {"shop_name": "O", "phone": "9000000304", "pin": "1234"}).json()["token"]
+    assert other.post(f"/api/transactions/{tid + 1}/delete").status_code == 404  # another shop can't touch it
