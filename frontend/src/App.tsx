@@ -632,13 +632,13 @@ function Assistant({ lang, onSaved, openCustomer, shopOpen, setShopOpen, startTi
             : <Icon n="talk" className="relative size-11 md:size-12" />}
         </button>
         <div className="text-[15px] font-medium text-muted">{label}</div>
-        {!busy && <label className="btn-line flex h-11 cursor-pointer items-center gap-2 px-4">📷 {tr('Kaagaz ki photo se entry', 'Entry from a paper note')}
+        <label onClick={() => { if (busy) stop() }} className="btn-line flex h-12 cursor-pointer items-center gap-2 px-5 font-display font-bold">📷 {tr('Kaagaz ki photo se entry', 'Entry from a paper note')}
           <input type="file" accept="image/*" capture="environment" className="sr-only" onChange={async (e) => {
             const f = e.target.files?.[0]; e.target.value = ''
             if (!f) return
             setBot(tr('Photo padh rahi hoon…', 'Reading the photo…')); setPhase('thinking')
             try { const { text } = await api.scan(await shrink(f)); setPhase('idle'); void start(text) } catch (x) { setPhase('idle'); setBot((x as Error).message) }
-          }} /></label>}
+          }} /></label>
         {bot && <p className="font-display text-xl font-bold leading-snug text-navy md:text-2xl" aria-live="polite">{bot}</p>}
         {heard && <p className="max-w-[540px] text-xl font-medium leading-snug text-muted md:text-2xl">“{heard}”</p>}
       </>}
