@@ -553,7 +553,7 @@ function Assistant({ lang, onSaved, openCustomer, setShopOpen, startTick = 0 }: 
     const id = ++session.current
     setPreview(null); setSaved(null)
     if (first) return handle(first, id)
-    await say(greeted ? 'Hmm?' : tr('Namaste! Aaj kya entry karni hai?', 'Hello! What entry do you want to make today?'))
+    await say(greeted ? tr('Boliye, kya likhna hai?', 'Go ahead, what should I write?') : tr('Namaste! Aaj kya entry karni hai?', 'Hello! What entry do you want to make today?'))
     greeted = true
     if (session.current !== id) return
     const t = await ask(micOk, 5000, async () => { // 5 s of silence: nudge once, then keep listening
