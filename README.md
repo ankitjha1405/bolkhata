@@ -28,6 +28,14 @@ Open **http://localhost:3000** in Chrome. No `.env` and no API keys needed (`.en
 
 Open the app, tap **Naya khata banaiye**, and tick "Sample grahak" to get demo data: 6 customers (Ramesh Kumar ₹500 opening, Suresh Yadav, Sunita Devi, Mohan Lal, Priya Sharma, Rajesh Gupta) with recent entries.
 
+## Hackathon demo (no API keys)
+
+```bash
+scripts/demo.sh
+```
+
+Builds the app, runs it on this Mac and prints a public **https** link (Cloudflare quick tunnel; the mic needs https). Photos of paper notes are read by the Claude Code CLI on this Mac (its own login), so no `ANTHROPIC_API_KEY` is needed. Uses the local SQLite data, never the production database. Ctrl-C stops it; each run gets a new link.
+
 ## Try saying
 
 | Say | Result |

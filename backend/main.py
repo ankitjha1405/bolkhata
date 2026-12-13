@@ -892,6 +892,8 @@ class ScanIn(BaseModel):
 def scan(body: ScanIn, sid: int = Depends(auth)):
     """Read a photographed note with Claude. Login required (paid key). 503 = no ANTHROPIC_API_KEY."""
     if not os.getenv("ANTHROPIC_API_KEY"):
+        if os.getenv("SCAN_VIA_CLAUDE_CLI") == "1":
+            return {"text": _scan_cli(body)}
         raise HTTPException(503, T("Photo padhna abhi chalu nahi hai.", "Reading photos is not set up yet."))
     import anthropic
     try:
@@ -910,6 +912,29 @@ def scan(body: ScanIn, sid: int = Depends(auth)):
     if not text or text == "NONE":
         raise HTTPException(422, T("Photo mein koi note samajh nahi aaya. Saaf photo lijiye.", "No note found in the photo. Take a clearer photo."))
     return {"text": text[:500]}
+
+
+def _scan_cli(body):
+    """shortcut: local demo only (scripts/demo.sh) - reads the photo with the Claude Code CLI on this Mac (its own login, no API key).
+    Only the Read tool is allowed. Use ANTHROPIC_API_KEY for a real deployment."""
+    import subprocess, tempfile
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "note." + body.media_type.split("/")[1])
+        with open(path, "wb") as f:
+            f.write(base64.b64decode(body.image))
+        env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE_CODE") and k != "CLAUDECODE"}
+        try:
+            out = subprocess.run(["claude", "-p", f"Read the image file {path}. {SCAN_PROMPT}", "--allowedTools", "Read", "--add-dir", d,
+                                  "--disallowedTools", "Bash,Edit,Write,WebFetch,WebSearch"],
+                                 capture_output=True, text=True, timeout=120, env=env, cwd=d)
+        except (OSError, subprocess.TimeoutExpired) as ex:
+            print("claude cli scan failed:", ex)
+            raise HTTPException(502, T("Photo abhi padh nahi paayi. Dobara try karein.", "Couldn't read the photo. Try again."))
+    text = out.stdout.strip().strip('"').splitlines()[-1].strip().strip('"') if out.stdout.strip() else ""
+    if out.returncode or not text or text == "NONE":
+        print("claude cli scan:", out.returncode, out.stderr[-300:])
+        raise HTTPException(422, T("Photo mein koi note samajh nahi aaya. Saaf photo lijiye.", "No note found in the photo. Take a clearer photo."))
+    return text[:500]
 
 
 class TtsIn(BaseModel):
@@ -1211,3 +1236,8 @@ def note_done(nid: int, sid: int = Depends(auth)):
             raise HTTPException(404, T("Note nahi mila", "Note not found"))
         c.execute("UPDATE notes SET done=1 WHERE id=? AND shop_id=?", (nid, sid))
     return {"ok": True}
+
+
+if os.getenv("SERVE_FRONTEND"):  # local demo: the API also serves the built app, so one tunnel covers everything
+    from fastapi.staticfiles import StaticFiles
+    app.mount("/", StaticFiles(directory=os.getenv("SERVE_FRONTEND"), html=True), name="app")
