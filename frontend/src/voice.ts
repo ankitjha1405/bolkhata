@@ -20,7 +20,7 @@ function startOne(r: any, onFail: (e: Error) => void) { // eslint-disable-line @
   const prev = active
   active = r
   const go = () => { if (active !== r) return; try { r.start() } catch (e) { onFail(e as Error) } }
-  if (prev && prev !== r) { try { prev.abort() } catch { /* already ended */ } setTimeout(go, 250) } else go()
+  if (prev && prev !== r) { prev.superseded = true; try { prev.abort() } catch { /* already ended */ } setTimeout(go, 250) } else go() // superseded: don't let it retry and knock this one out
   const end = r.onend
   r.onend = (ev: unknown) => { if (active === r) active = null; end?.(ev) }
 }
@@ -129,7 +129,10 @@ export async function speak(text: string, lang: Lang, barge?: (partial: string) 
     u.rate = 1
     u.onend = u.onerror = finish
     speechSynthesis.speak(u)
-    setTimeout(finish, 12000) // some Chrome builds never fire onend
+    let began = false // some Chrome builds never fire onend: watch the speaking flag instead
+    const poll = setInterval(() => { if (speechSynthesis.speaking) began = true; else if (began || Date.now() - t0 > 3000) { clearInterval(poll); finish() } }, 250)
+    const t0 = Date.now()
+    setTimeout(() => { clearInterval(poll); finish() }, 30000)
   })
 }
 
@@ -173,6 +176,7 @@ export function listen(lang: Lang, onPartial: (t: string) => void, handle: (l: L
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     let retried = false
     r.onerror = (e: any) => { // eslint-disable-line @typescript-eslint/no-explicit-any
+      if (e.error === 'aborted' && (r.superseded || stopped)) return resolve(final.trim()) // we replaced/stopped it on purpose
       if (e.error === 'aborted' && !retried && !final) { retried = true; aborted = true; setTimeout(() => startOne(r, reject), 300); return } // knocked out by another recogniser: try once more
       if (e.error === 'not-allowed' || e.error === 'service-not-allowed') reject(new Error('not-allowed'))
       else if (e.error === 'no-speech') resolve('')
@@ -186,8 +190,9 @@ export function listen(lang: Lang, onPartial: (t: string) => void, handle: (l: L
       if (final.trim() && avg < MIN_CONFIDENCE) { lastUnclear = true; return resolve('') }
       resolve(final.trim())
     }
+    let stopped = false
     startOne(r, reject)
-    handle({ stop: () => r.stop() })
+    handle({ stop: () => { stopped = true; r.stop() } })
   })
 }
 
