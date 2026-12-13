@@ -444,22 +444,24 @@ function Assistant({ lang, onSaved, openCustomer, setShopOpen, startTick = 0 }: 
   })
 
   /** true / false, null if the session moved on, or a string: more to add to the entry ("aur 1 kilo kaju bhi"). */
-  const yesNo = async (id: number, more = false): Promise<boolean | null | string> => {
+  const yesNo = async (id: number, more = false, who?: string): Promise<boolean | null | string | { switch: string }> => {
     for (let i = 0; i < 3; i++) {
       const a = await ask()
       if (session.current !== id) return null
       if (more && /\b(aur|bhi|also|plus|और|भी)\b/i.test(a) && !/^\s*(haan|ha|yes|ji)\b/i.test(a)) return a // 'aur 1 kilo badam bhi'; a bare number is not more items
-      const r = (await api.yesno(a)).answer
+      const y = await api.yesno(a, who)
+      if (y.switch) return { switch: y.switch } // 'Ramu nahi, Ankit ke account mein'
+      const r = y.answer
       if (r) return r === 'yes'
       await say(tr('Haan ya nahi boliye.', 'Please say yes or no.'))
     }
     return false
   }
 
-  const handle = async (text: string, id: number, customerId?: number): Promise<void> => {
+  const handle = async (text: string, id: number, customerId?: number, customerName?: string): Promise<void> => {
     setHeard(text); setPhase('thinking'); setSaved(null); setLink(null)
     let p: Preview
-    try { p = await api.preview(text, customerId, lastAlternatives[0] === text ? lastAlternatives : [], talkMemory.customer) } catch (e) {
+    try { p = await api.preview(text, customerId, lastAlternatives[0] === text ? lastAlternatives : [], talkMemory.customer, customerName) } catch (e) {
       if (!navigator.onLine || e instanceof TypeError) { // network down: keep the sentence, process when back online
         setQueue((q) => [...q, text]); await say(tr('Internet nahi hai. Entry yaad rakh li, net aate hi karenge.', 'No internet. I saved the entry and will add it when you\'re back online.')); setPhase('idle'); return
       }
@@ -477,9 +479,14 @@ function Assistant({ lang, onSaved, openCustomer, setShopOpen, startTick = 0 }: 
     switch (p.status) {
       case 'confirm':
       case 'new_customer': {
-        const ok = await yesNo(id, true)
+        const who = p.customer?.name ?? p.name ?? undefined
+        const ok = await yesNo(id, true, who)
         if (ok === null) return
-        if (typeof ok === 'string') return handle(`${text} aur ${ok}`, id, p.customer?.id) // add to the same entry and re-price
+        if (typeof ok === 'string') return handle(`${text} aur ${ok}`, id, p.customer?.id, p.customer ? undefined : customerName) // add to the same entry and re-price
+        if (typeof ok === 'object') { // same entry, another customer: swap the name in what was said
+          await say(tr(`Theek hai, ${ok.switch} ke khate mein.`, `Okay, ${ok.switch}'s account.`))
+          return handle(text, id, undefined, ok.switch)
+        }
         if (!ok) { setPreview(null); await say(tr('Theek hai, entry radd kar di.', 'Okay, entry cancelled.')); break }
         try {
           const r = await api.save({ customer_id: p.customer?.id, new_customer_name: p.customer ? undefined : p.name!, type: p.intent, amount: p.amount!, description: p.items || text, request_id: requestId, cash_part: p.cash_part ?? undefined, spoken: spoken.join(' · ') || undefined })

@@ -471,3 +471,17 @@ def find_items(t: str, inv: list[dict], after: bool = False):
         found.append((i, {"id": it["id"], "qty": round(qty, 3)}))
     return [f for _, f in sorted(found, key=lambda x: x[0])], [w for k, w in enumerate(ws) if k not in used]
 
+
+
+_SWITCH_SKIP = set(_words(["member", "change", "badlo", "badal", "badla", "dalo", "daalo", "dal", "entry", "ye", "yeh", "customer", "grahak", "galat",
+                           "instead", "wala", "wali", "naam", "pe", "likho", "likh", "account", "khata", "khate", "person", "nahi", "no", "not", "it", "make"]))
+
+
+def switch_name(reply: str, old: str | None) -> str | None:
+    """On a confirm card: 'Ramu nahi, Ankit ke account mein' / 'Ankit ka hai' / 'change to Ankit' -> 'Ankit' (None for plain yes/no)."""
+    t = normalize(reply)
+    if not t or (yes_no(t) == "yes" and len(t.split()) <= 3):
+        return None
+    old_n = normalize(old or "")
+    names = [w for w in t.split() if _is_name(w) and w not in _SWITCH_SKIP and w not in old_n.split() and w not in YES and w not in NO]
+    return names[-1].title() if names else None

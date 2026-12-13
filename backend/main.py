@@ -389,7 +389,7 @@ def _inv(c, sid):
 
 def _bill(c, sid, d):
     """'Ramu ne 2 kilo aata aur 3 maggi liya' -> d gets bill lines, items text and (unless a rupee amount was also said) the total."""
-    if d["intent"] not in ("CREDIT", "PAYMENT") and not P._has(d["normalized"], P._words(["liya", "le gaya", "le gaye", "le gayi", "took", "bought", "diya", "diye", "de do", "kharida", "kharidi", "kharide", "purchased"])) \
+    if d["intent"] not in ("CREDIT", "PAYMENT") and not P._has(d["normalized"], P._words(["liya", "li", "le li", "le gaya", "le gaye", "le gayi", "took", "bought", "diya", "diye", "de do", "kharida", "kharidi", "kharide", "purchased"])) \
             and not re.search(r"(?<!ke )(?<!mere )(?<!tere )\bliye\b", d["normalized"]):  # "6 ande liye" buys; "mere liye" doesn't
         return  # only purchases ("dukaan kholo", chit-chat about chai are not bills)
     inv = _inv(c, sid)
@@ -440,6 +440,7 @@ def _priced(d, inv, found, said):
 
 class YesNoIn(BaseModel):
     text: str = Field(max_length=500)
+    old: str | None = Field(None, max_length=80)  # customer on the open card: a reply naming someone else switches to them
 
 
 class ItemIn(BaseModel):
@@ -553,6 +554,7 @@ class PreviewIn(BaseModel):
     customer_id: int | None = None  # set when the user already picked from a list
     alternatives: list[str] = Field(default_factory=list, max_length=5)  # other speech-to-text guesses, best first
     last_customer_id: int | None = None  # who we were just talking about, for "uske / usko"
+    customer_name: str | None = Field(None, max_length=80)  # "Ramu nahi, Ankit ke account mein": same sentence, this customer
 
 
 def _fmt(n):
@@ -675,6 +677,8 @@ def _preview(body: PreviewIn, sid: int):
         text = P.best_guess([body.text, *[a[:500] for a in body.alternatives]], cs)
         rest, desc = P.describe(text) if not body.customer_id else (text, None)
         d = P.detect(rest) | {"heard": text}
+        if body.customer_name:
+            d["name"], d["pronoun"] = P.normalize(body.customer_name), False
         if not body.customer_id:
             _split(d)
         if "cash_part" not in d:
@@ -919,7 +923,8 @@ def amount(body: YesNoIn, sid: int = Depends(auth)):
 
 @app.post("/api/yesno")
 def yesno(body: YesNoIn, sid: int = Depends(auth)):
-    return {"answer": P.yes_no(body.text)}
+    sw = P.switch_name(body.text, body.old) if body.old else None
+    return {"answer": None if sw else P.yes_no(body.text), "switch": sw}
 
 
 class AliasIn(BaseModel):

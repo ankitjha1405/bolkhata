@@ -48,7 +48,7 @@ export const api = {
   editCustomer: (id: number, b: { name: string; title: string; phone: string; relation: string }) => call<Customer>(`/customers/${id}`, b),
   createCustomer: (b: { name: string; phone?: string; opening_balance: number }) => call<Customer>('/customers', b),
   transactions: () => call<Tx[]>('/transactions'),
-  preview: (text: string, customer_id?: number, alternatives: string[] = [], last_customer_id?: number) => call<Preview>('/transactions/preview', { text, customer_id, alternatives, last_customer_id }),
+  preview: (text: string, customer_id?: number, alternatives: string[] = [], last_customer_id?: number, customer_name?: string) => call<Preview>('/transactions/preview', { text, customer_id, alternatives, last_customer_id, customer_name }),
   shop: () => call<{ open: boolean; day: { opened_at: string; closed_at: string | null } | null }>('/shop'),
   shopAction: (a: 'open' | 'close') => call<{ open: boolean; say: string }>(`/shop/${a}`, {}),
   save: (b: { customer_id?: number; new_customer_name?: string; type: string; amount: number; description?: string; request_id: string; cash_part?: number; spoken?: string }) =>
@@ -65,7 +65,7 @@ export const api = {
   remindAll: (channel: 'whatsapp' | 'call') => call<{ sent: number; say: string }>('/remind/all', { channel }),
   remind: (id: number) => call<{ link: string }>(`/customers/${id}/remind`),
   amount: (text: string) => call<{ amount: number | null }>('/amount', { text }),
-  yesno: (text: string) => call<{ answer: 'yes' | 'no' | null }>('/yesno', { text }),
+  yesno: (text: string, old?: string) => call<{ answer: 'yes' | 'no' | null; switch?: string | null }>('/yesno', { text, old }),
 }
 
 export const rs = (n: number) => '₹' + Math.abs(n).toLocaleString('en-IN', { maximumFractionDigits: 2 })

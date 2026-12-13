@@ -293,3 +293,14 @@ def test_items_by_voice():
     r = cl.post("/api/inventory/say", json={"text": "badam 900 rupaye kilo, dettol 50 aur 2 kilo basmati 240, maggi 15 rupaye"}).json()
     got = {x["name"]: (x["price"], x["unit"], x["updated"]) for x in r["items"]}
     assert got == {"Badam": (900, "kg", False), "Dettol": (50, "pc", False), "Basmati": (120, "kg", False), "Maggi": (15, "pc", True)}, got
+
+
+def test_switch_customer_on_card():
+    cl = TestClient(main.app)
+    cl.headers["Authorization"] = "Bearer " + su(cl, {"shop_name": "W", "phone": "9000000111", "pin": "1234"}).json()["token"]
+    ankit = cl.post("/api/transactions", json={"new_customer_name": "Ankit", "type": "CREDIT", "amount": 10}).json()["customer"]
+    y = cl.post("/api/yesno", json={"text": "Ramu nahi, Ankit ke account mein daalo", "old": "Ramu"}).json()
+    assert y == {"answer": None, "switch": "Ankit"}
+    assert cl.post("/api/yesno", json={"text": "nahi mat karo", "old": "Ramu"}).json() == {"answer": "no", "switch": None}
+    p = cl.post("/api/transactions/preview", json={"text": "रामू ने 2 मैगी ली", "customer_name": "Ankit"}).json()
+    assert p["status"] == "confirm" and p["customer"]["id"] == ankit["id"] and p["amount"] == 28, p
