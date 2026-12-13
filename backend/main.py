@@ -803,6 +803,8 @@ class TtsIn(BaseModel):
 def tts(body: TtsIn, sid: int = Depends(auth)):
     """Cloud voice: ElevenLabs if its key is set, else Sarvam (Bulbul). Login required so nobody else spends the key.
     503 = none set up: the app uses the browser voice."""
+    if os.getenv("CLOUD_VOICE") == "off":  # keys kept but paused to save credits; delete the var (or set "on") for the demo
+        raise HTTPException(503, "tts off")
     if key := os.getenv("ELEVENLABS_API_KEY"):
         voice = os.getenv("ELEVENLABS_VOICE_ID", "21m00Tcm4TlvDq8ikWAM")
         req = urllib.request.Request(f"https://api.elevenlabs.io/v1/text-to-speech/{voice}?output_format=mp3_44100_64", method="POST",
