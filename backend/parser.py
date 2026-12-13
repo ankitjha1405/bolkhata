@@ -77,7 +77,7 @@ _DESCRIBE = set(_words(["woh", "wo", "vo", "jo", "jiska", "jinka", "jiske", "jin
 PRONOUNS = set(_words(["uske", "usko", "uska", "uski", "unke", "unko", "unka", "iske", "isko", "iska", "wahi", "usi", "unhi", "same"]))
 _HONORIFIC = set(_words(["ji", "jee", "bhai", "bhaiya", "didi", "aunty", "uncle", "sahab", "seth"]))
 _PARTICLES = ("ko", "ne", "se", "ka", "ki", "ke", "pe", "par")
-_STOP |= PRONOUNS | _DESCRIBE | set(_words(["kya", "is", "hoon", "hun", "call", "phone", "supplier", "wala"]))
+_STOP |= PRONOUNS | _DESCRIBE | set(_words(["kya", "is", "hoon", "hun", "call", "phone", "supplier", "wala", "nahi", "nhi", "nahin", "nai", "na", "haan", "total", "kul"]))  # never names
 _KEYWORDS = {w for ws in (PAYMENT_WORDS, CREDIT_WORDS, QUERY_WORDS) for p in ws for w in p.split()}
 
 
@@ -113,6 +113,8 @@ def _runs(t: str):
             w = ws[j]
             n, m = _num(w), _MULT.get(w)
             nxt = ws[j + 1] if j + 1 < len(ws) else ""
+            if started and w[0].isdigit() and ws[j - 1][0].isdigit():
+                break  # "2000 2000": two written numbers are two amounts, never a sum
             if w == "do" and not (nxt in _MULT or (_num(nxt) or 0) >= 10):
                 n = None  # "de do" / "likh do", not the number two
             if w in ("so", "k") and not started:
@@ -158,7 +160,7 @@ def parse_amount(t: str):
 
 
 def _is_name(w: str) -> bool:
-    return not (_num(w) is not None or w in _MULT or w in _STOP or w in _KEYWORDS or w in _HONORIFIC or len(w) < 2)
+    return not (_num(w) is not None or w in _MULT or w in _STOP or w in _KEYWORDS or w in _HONORIFIC or w in _FILLER or len(w) < 2)
 
 
 def parse_name(t: str):
@@ -186,7 +188,7 @@ _STOP |= set(WEEKDAYS)  # weekday words are never customer names
 _KEYWORDS |= set(WEEKDAYS)
 TODAY_WORDS = _words(["aaj ka hisaab", "aaj ka total", "aaj ka summary", "din ka hisaab", "aaj kitna", "summary", "aaj ki report"])
 ITEMS_WORDS = _words(["kya kya", "kya liya", "kya kharida", "kya samaan", "kya saman"])
-_CORRECTION = re.compile(r"\b(nahi nahi|nahin nahin|nai nai|no no|matlab|sorry|galti se|i mean|nahi balki)\b")
+_CORRECTION = re.compile(r"\b(nahi nahi|nahin nahin|nhi nhi|nai nai|na na|no no|matlab|sorry|galti se|i mean|nahi balki)\b")
 _FILLER = set(_words(["diya", "diye", "di", "de", "do", "dena", "kiya", "kiye", "kie", "kar", "karo", "hai", "tha", "the", "gaya", "gaye", "gayi",
                       "liya", "liye", "lie", "le", "mein", "me", "aur", "bhi", "wala", "wali", "rupaye", "rupay", "rs", "abhi", "aaj"]))
 

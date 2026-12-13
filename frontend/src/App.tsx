@@ -79,6 +79,9 @@ export default function App() {
   )
 }
 
+// Who we were just talking about ("aur 200 udhaar", "uska kitna baaki"). Lives outside the voice screen so changing pages doesn't forget it.
+const talkMemory: { customer?: number } = {}
+
 function Login({ done }: { done: (token: string, shop: Shop) => void }) {
   const tr = useT()
   const [mode, setMode] = useState<'login' | 'signup'>('login')
@@ -396,7 +399,6 @@ function Assistant({ lang, onSaved, openCustomer, shopOpen, setShopOpen, startTi
   const listener = useRef<Listener | null>(null)
   const session = useRef(0)
 
-  const lastCustomer = useRef<number | undefined>(undefined) // for "uske / usko"
   const barged = useRef('') // what the user said while BolKhata was talking; becomes the next answer
   const say = async (text: string) => {
     setBot(text); setPhase('speaking')
@@ -442,7 +444,7 @@ function Assistant({ lang, onSaved, openCustomer, shopOpen, setShopOpen, startTi
   const handle = async (text: string, id: number, customerId?: number): Promise<void> => {
     setHeard(text); setPhase('thinking'); setSaved(null); setLink(null)
     let p: Preview
-    try { p = await api.preview(text, customerId, lastAlternatives[0] === text ? lastAlternatives : [], lastCustomer.current) } catch (e) {
+    try { p = await api.preview(text, customerId, lastAlternatives[0] === text ? lastAlternatives : [], talkMemory.customer) } catch (e) {
       if (!navigator.onLine || e instanceof TypeError) { // network down: keep the sentence, process when back online
         setQueue((q) => [...q, text]); await say(tr('Internet nahi hai. Entry yaad rakh li, net aate hi karenge.', 'No internet. I saved the entry and will add it when you\'re back online.')); setPhase('idle'); return
       }
@@ -451,7 +453,7 @@ function Assistant({ lang, onSaved, openCustomer, shopOpen, setShopOpen, startTi
     if (session.current !== id) return
     text = p.heard; setHeard(text)
     if (p.status === 'noted') onSaved()
-    if (p.customer) lastCustomer.current = p.customer.id
+    if (p.customer) talkMemory.customer = p.customer.id
     setPreview(p)
     if (p.say) await say(p.say)
     if (session.current !== id) return
@@ -471,7 +473,7 @@ function Assistant({ lang, onSaved, openCustomer, shopOpen, setShopOpen, startTi
         if (!ok) { setPreview(null); await say(tr('Theek hai, entry radd kar di.', 'Okay, entry cancelled.')); break }
         try {
           const r = await api.save({ customer_id: p.customer?.id, new_customer_name: p.customer ? undefined : p.name!, type: p.intent, amount: p.amount!, description: p.items || text, request_id: requestId, cash_part: p.cash_part ?? undefined })
-          setPreview(null); setSaved(r.customer); onSaved()
+          setPreview(null); setSaved(r.customer); onSaved(); talkMemory.customer = r.customer.id
           if (r.customer.phone) setLink({ href: r.receipt_link, label: tr(`${r.customer.name} ko WhatsApp receipt bhejo`, `Send WhatsApp receipt to ${r.customer.name}`) })
           await say(r.say)
         } catch (e) { await say(`${tr('Entry save nahi hui', 'Entry not saved')}: ${(e as Error).message}`) }
@@ -531,6 +533,11 @@ function Assistant({ lang, onSaved, openCustomer, shopOpen, setShopOpen, startTi
     }
     if (session.current !== id) return
     if (barged.current) { const b = barged.current; barged.current = ''; if (ownerSaid(b)) return handle(b, id) }
+    if (micOk) { // keep the conversation going: listen ~6 s for a follow-up question, then rest
+      const next = await ask(true, 6000, () => { answer.current = null; setPhase('idle') })
+      if (session.current === id && next) return handle(next, id)
+      return
+    }
     setPhase('idle')
   }
 
@@ -842,9 +849,9 @@ function CustomerDetail({ id, tick, back, onStart, onSaved }: { id: number; tick
         <Stat label={tr('Payment mila', 'Payment received')} value={rs(paid)} kind="got" />
         <Stat label={tr('Abhi baaki', 'Due now')} value={rs(c.balance)} kind="gold" />
       </div>
-      {c.reminders.length > 0 && <section>
+      {(c.reminders?.length ?? 0) > 0 && <section>
         <SectionHead title={tr('Yaad dilaya', 'Reminders sent')} />
-        <ul>{c.reminders.map((r, i) => <li key={i} className="flex justify-between border-b border-line py-2 text-sm"><span>{r.channel === 'call' ? '📞 Call' : '💬 WhatsApp'} · {rs(r.amount)}</span><span className="text-muted">{when(r.created_at)}</span></li>)}</ul>
+        <ul>{c.reminders!.map((r, i) => <li key={i} className="flex justify-between border-b border-line py-2 text-sm"><span>{r.channel === 'call' ? '📞 Call' : '💬 WhatsApp'} · {rs(r.amount)}</span><span className="text-muted">{when(r.created_at)}</span></li>)}</ul>
       </section>}
       <section>
         <SectionHead title={tr('Khata', 'Account')} />

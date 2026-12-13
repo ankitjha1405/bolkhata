@@ -155,3 +155,14 @@ def test_auto_reminders(monkeypatch):
     monkeypatch.setenv("CRON_SECRET", "s3")
     assert c.get("/api/cron/reminders").status_code == 401
     assert c.get("/api/cron/reminders", headers={"Authorization": "Bearer s3"}).status_code == 200 and len(sent) == n
+
+
+def test_follow_up_remembers_customer():
+    pv2 = lambda t, last=None: c.post("/api/transactions/preview", json={"text": t, "last_customer_id": last}).json()
+    ram = pv2("Ramesh ka kitna baaki hai")["customer"]
+    assert pv2("aur 200 udhaar", ram["id"])["customer"]["id"] == ram["id"]           # no name: same customer
+    assert pv2("uska kitna baaki hai", ram["id"])["customer"]["id"] == ram["id"]    # pronoun query: that customer, not the shop total
+    assert "Kul baaki" in pv2("kul udhaar kitna hai", ram["id"])["say"]             # shop total still works
+    assert pv2("Suresh ko 100 udhaar", ram["id"])["customer"]["name"] == "Suresh Yadav"  # a new name wins
+    p = pv2("nhi nhi 2000 2000 diye total 2000 udhar diye")
+    assert p["amount"] == 2000 and p["status"] == "missing_customer"                 # no 'Nhi' customer, no 4000

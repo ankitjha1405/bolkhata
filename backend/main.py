@@ -480,8 +480,10 @@ def preview(body: PreviewIn, sid: int = Depends(auth)):
             body.customer_id = found[0]["id"]
         if not body.customer_id and (multi := _multi(c, sid, text, cs, d)):
             return multi
-        if not body.customer_id and not d["name"] and d["pronoun"] and body.last_customer_id:
-            body.customer_id = body.last_customer_id  # "uske account mein" = the customer we just discussed
+        if not body.customer_id and not d["name"] and body.last_customer_id and (d["pronoun"] or d["intent"] in ("CREDIT", "PAYMENT", "REMIND", "QUERY_ITEMS")):
+            body.customer_id = body.last_customer_id  # no name said: "aur 200 udhaar" / "uska kitna baaki" = the customer we were just talking about
+            if d["intent"] == "QUERY_TOTAL":
+                d["intent"] = "QUERY_CUSTOMER"
         if body.customer_id:
             matches = [x for x in cs if x["id"] == body.customer_id]
             d["name"] = d["name"] or (matches[0]["name"] if matches else None)
