@@ -411,8 +411,8 @@ function Assistant({ lang, onSaved, openCustomer, setShopOpen, startTick = 0 }: 
   const barged = useRef('') // what the user said while BolKhata was talking; becomes the next answer
   const say = async (text: string) => {
     setBot(text); setPhase('speaking')
-    const t = await speak(text, talk.lang ?? lang, micOk ? (partial) => { setPhase('listening'); setHeard(partial) } : undefined)
-    if (t) barged.current = t
+    // no listening while speaking: stopping that listener and starting the real mic right after made Chrome refuse the mic
+    await speak(text, talk.lang ?? lang)
   }
 
   const hear = useCallback((silenceMs = 0, onSilence?: () => void) => {
