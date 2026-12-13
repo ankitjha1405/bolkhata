@@ -421,7 +421,7 @@ function Assistant({ lang, onSaved, openCustomer, setShopOpen, startTick = 0 }: 
         if (!ownerSaid(t)) { await speak(NOT_OWNER, lang); setBot(NOT_OWNER); return hear(silenceMs, onSilence) }
         answer.current?.(t)
       })
-      .catch((e) => { if (e.message === 'not-allowed') setMicOk(false); setPhase('waiting') })
+      .catch((e) => { if (e.message === 'not-allowed') setMicOk(false); else setBot(tr(`Mic band ho gaya (${e.message}). Mic dobara dabaiye.`, `The mic stopped (${e.message}). Tap the mic again.`)); setPhase('waiting') })
   }, [lang]) // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Wait for the next user reply: voice, a button, or typing — whichever comes first.

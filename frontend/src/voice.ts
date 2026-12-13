@@ -13,6 +13,18 @@ export type Lang = keyof typeof LANGS
 const SR: any = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
 export const canListen = !!SR
 
+// Chrome runs ONE speech recogniser at a time: starting a new one while the last is still shutting down kills it ("aborted").
+// Every start goes through here: stop the previous one, give Chrome a moment, then start.
+let active: any = null // eslint-disable-line @typescript-eslint/no-explicit-any
+function startOne(r: any, onFail: (e: Error) => void) { // eslint-disable-line @typescript-eslint/no-explicit-any
+  const prev = active
+  active = r
+  const go = () => { if (active !== r) return; try { r.start() } catch (e) { onFail(e as Error) } }
+  if (prev && prev !== r) { try { prev.abort() } catch { /* already ended */ } setTimeout(go, 250) } else go()
+  const end = r.onend
+  r.onend = (ev: unknown) => { if (active === r) active = null; end?.(ev) }
+}
+
 // Chrome loads voices async; without waiting, it speaks Hindi in the default English voice.
 const voicesReady: Promise<SpeechSynthesisVoice[]> = new Promise((res) => {
   if (!('speechSynthesis' in window)) return res([])
@@ -101,7 +113,7 @@ export async function speak(text: string, lang: Lang, barge?: (partial: string) 
       }
       r.onerror = () => {}
       r.onend = () => { if (interrupted) { VP.last.print = measure(); done(user) } else measure() } // wait for the user's full sentence
-      try { r.start() } catch { r = null }
+      startOne(r, () => { r = null })
     }
     const finish = () => { if (!interrupted) { try { r?.abort() } catch { /* not started */ } done() } }
     if (clip) {
@@ -156,14 +168,22 @@ export function listen(lang: Lang, onPartial: (t: string) => void, handle: (l: L
       onPartial(t)
     }
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    r.onerror = (e: any) => (e.error === 'not-allowed' || e.error === 'service-not-allowed' ? reject(new Error('not-allowed')) : e.error === 'no-speech' ? resolve('') : reject(new Error(e.error)))
+    let retried = false
+    r.onerror = (e: any) => { // eslint-disable-line @typescript-eslint/no-explicit-any
+      if (e.error === 'aborted' && !retried && !final) { retried = true; aborted = true; setTimeout(() => startOne(r, reject), 300); return } // knocked out by another recogniser: try once more
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') reject(new Error('not-allowed'))
+      else if (e.error === 'no-speech') resolve('')
+      else reject(new Error(e.error))
+    }
+    let aborted = false
     r.onend = () => {
+      if (aborted) { aborted = false; return } // a retry is starting; this end belongs to the aborted run
       VP.last.print = measure()
       const avg = conf.length ? conf.reduce((a, b) => a + b, 0) / conf.length : 1
       if (final.trim() && avg < MIN_CONFIDENCE) { lastUnclear = true; return resolve('') }
       resolve(final.trim())
     }
-    r.start()
+    startOne(r, reject)
     handle({ stop: () => r.stop() })
   })
 }
@@ -187,7 +207,7 @@ export function wake(lang: Lang, onWake: (rest: string) => void): Listener {
     }
     r.onend = () => setTimeout(run, 300) // Chrome stops after silence; keep listening
     r.onerror = () => {}
-    try { r.start() } catch { /* already started */ }
+    startOne(r, () => {})
   }
   run()
   return { stop: () => { on = false; r?.stop() } }
