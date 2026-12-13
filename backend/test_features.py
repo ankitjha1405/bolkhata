@@ -341,3 +341,18 @@ def test_edit_and_delete_transaction():
     other = TestClient(main.app)
     other.headers["Authorization"] = "Bearer " + su(other, {"shop_name": "O", "phone": "9000000304", "pin": "1234"}).json()["token"]
     assert other.post(f"/api/transactions/{tid + 1}/delete").status_code == 404  # another shop can't touch it
+
+
+def test_demo_user(monkeypatch):
+    import main
+    sent = []
+    monkeypatch.setattr(main, "_twilio", lambda kind, data: sent.append(kind) or {"sid": "x", "status": "queued"})
+    cl = TestClient(main.app)
+    r = cl.post("/api/auth/demo").json()
+    cl.headers["Authorization"] = "Bearer " + r["token"]
+    assert cl.post("/api/auth/demo").json()["shop"]["id"] == r["shop"]["id"]  # one shared demo shop
+    cs = cl.get("/api/customers").json()
+    assert len(cs) >= 5
+    due = next(x for x in cs if x["balance"] > 0 and x["phone"])
+    out = cl.post(f"/api/customers/{due['id']}/remind", json={"channel": "call"}).json()
+    assert out["sent"] is False and sent == []  # never calls from the demo

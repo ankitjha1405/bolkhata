@@ -137,6 +137,12 @@ function Login({ done }: { done: (token: string, shop: Shop) => void }) {
         <button disabled={busy} className="btn-red h-12">{busy ? tr('Ruko…', 'Wait…') : mode === 'login' ? tr('Login', 'Log in') : sent !== f.email ? tr('Email par OTP bhejo', 'Send code to email') : tr('Verify karke khata banao', 'Verify and create account')}</button>
         <button type="button" onClick={() => { setMode(mode === 'login' ? 'signup' : 'login'); setErr('') }} className="text-sm font-semibold text-navy underline">
           {mode === 'login' ? tr('Naya khata banaiye', 'Create a new account') : tr('Pehle se khata hai? Login', 'Already have an account? Log in')}</button>
+        {mode === 'login' && <>
+          <div className="flex items-center gap-3 text-xs uppercase tracking-wide text-muted"><span className="h-px flex-1 bg-line" />{tr('ya', 'or')}<span className="h-px flex-1 bg-line" /></div>
+          <button type="button" disabled={busy} onClick={async () => { setBusy(true); setErr(''); try { const r = await api.demo(); done(r.token, r.shop) } catch (e) { setErr((e as Error).message) } finally { setBusy(false) } }}
+            className="btn-line h-12">Use demo user</button>
+          <p className="text-center text-xs text-muted">{tr('Sample dukaan, bina signup. Asli call/WhatsApp nahi jaata.', 'A sample shop, no signup. No real calls or WhatsApp are sent.')}</p>
+        </>}
       </form>
     </div>
   )

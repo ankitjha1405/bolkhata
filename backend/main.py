@@ -98,7 +98,7 @@ def init():
         """)
         # columns added after launch; rows from before login stay hidden (shop_id NULL)
         added = [(t, "shop_id", "INTEGER REFERENCES shops(id)") for t in ("customers", "shop_days")]
-        added += [("customers", "title", "TEXT"), ("customers", "relation", "TEXT"), ("shops", "email", "TEXT"), ("shops", "auto_remind", "INTEGER NOT NULL DEFAULT 0"), ("transactions", "spoken", "TEXT"), ("shops", "items_seeded", "INTEGER NOT NULL DEFAULT 0")]
+        added += [("customers", "title", "TEXT"), ("customers", "relation", "TEXT"), ("shops", "email", "TEXT"), ("shops", "auto_remind", "INTEGER NOT NULL DEFAULT 0"), ("transactions", "spoken", "TEXT"), ("shops", "items_seeded", "INTEGER NOT NULL DEFAULT 0"), ("shops", "is_demo", "INTEGER NOT NULL DEFAULT 0")]
         for t, col, typ in added:
             if PG_URL:
                 c.execute(f"ALTER TABLE {t} ADD COLUMN IF NOT EXISTS {col} {typ}")
@@ -290,6 +290,21 @@ def signup(body: SignupIn):
             seed(c, sid)
         shop = c.execute("SELECT * FROM shops WHERE id=?", (sid,)).fetchone()
         return {"token": _token(sid), "shop": _shop_out(shop)}
+
+
+@app.post("/api/auth/demo")
+def demo_login():
+    """'Use demo user': one shared sample shop, no signup. Real calls/WhatsApp are blocked for it (see _send_reminder)."""
+    with db() as c:
+        r = c.execute("SELECT id FROM shops WHERE is_demo=1 ORDER BY id LIMIT 1").fetchone()
+        if r:
+            sid = r[0]
+        else:
+            sid = c.execute("INSERT INTO shops(name,owner,phone,pin_hash,created_at,is_demo) VALUES(?,?,?,?,?,1) RETURNING id",
+                            ("Sharma Kirana (Demo)", "Demo", "demo", _hash_pin(secrets.token_hex(8)), now())).fetchone()[0]
+        if not c.execute("SELECT 1 FROM customers WHERE shop_id=?", (sid,)).fetchone():
+            seed(c, sid)  # first use, or visitors deleted everyone: refill
+        return {"token": _token(sid), "shop": _shop_out(c.execute("SELECT * FROM shops WHERE id=?", (sid,)).fetchone())}
 
 
 @app.post("/api/auth/login")
@@ -1104,6 +1119,8 @@ def _call_twiml(cust, shop):
 def _send_reminder(c, sid, cust, channel, since="gap"):
     """since: ISO time after which an earlier reminder blocks this one; "gap" = last REMIND_GAP_H hours; None = always send (demo)."""
     """-> dict for the app: sent, or why not (no phone, nothing due, too soon, Twilio off -> link)."""
+    if c.execute("SELECT is_demo FROM shops WHERE id=?", (sid,)).fetchone()[0]:  # anyone can use the demo: never spend Twilio on numbers they type in
+        return {"sent": False, "say": T("Demo khata se asli call ya WhatsApp nahi jaata. Apna khata banakar try kijiye.", "The demo account doesn't send real calls or WhatsApp. Create your own account to try it.")}
     if cust["balance"] <= 0:
         return {"sent": False, "say": T(f"{cust['name']} ka koi udhaar baaki nahi hai.", f"{cust['name']} has nothing due.")}
     to = _e164(cust.get("phone"))
