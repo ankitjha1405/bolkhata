@@ -79,6 +79,8 @@ export default function App() {
   )
 }
 
+let silentListens = 0 // empty listens in a row: the mic is probably routed to another device (Bluetooth earphones)
+
 // Who we were just talking about ("aur 200 udhaar", "uska kitna baaki"). Lives outside the voice screen so changing pages doesn't forget it.
 const talkMemory: { customer?: number } = {}
 
@@ -411,7 +413,11 @@ function Assistant({ lang, onSaved, openCustomer, setShopOpen, startTick = 0 }: 
     listen(lang, setHeard, (l) => (listener.current = l), silenceMs)
       .then(async (t) => {
         if (!t && lastUnclear) { setBot(tr('Saaf sunai nahi diya, shor bahut hai. Dobara boliye.', "Couldn't hear clearly, too much noise. Please say it again.")); await speak(tr('Saaf sunai nahi diya. Dobara boliye.', "Couldn't hear clearly. Please say it again."), lang); return hear(silenceMs, onSilence) }
-        if (!t) return onSilence ? onSilence() : setPhase('waiting')
+        if (!t) {
+          if (++silentListens >= 2) setBot(tr('Mic se awaaz nahi aa rahi. Earphone sirf isi device se jodiye, ya Chrome mein sahi mic chuniye.', "No sound from the mic. Connect your earphones to this device only, or pick the right mic in Chrome."))
+          return onSilence ? onSilence() : setPhase('waiting')
+        }
+        silentListens = 0
         if (!ownerSaid(t)) { await speak(NOT_OWNER, lang); setBot(NOT_OWNER); return hear(silenceMs, onSilence) }
         answer.current?.(t)
       })
@@ -583,7 +589,7 @@ function Assistant({ lang, onSaved, openCustomer, setShopOpen, startTick = 0 }: 
           <p className="max-w-[460px] text-base leading-relaxed text-muted md:text-[17px]">{tr('Rakam, grahak ka naam, aur udhaar ya jama. Hindi ya Hinglish, jaise aap bolte ho.', 'Amount, customer name, and credit or payment. Just say it the way you talk.')}</p>
         </div>
         <button
-          onClick={() => (phase === 'idle' ? start() : phase === 'waiting' && micOk ? hear() : phase === 'listening' ? listener.current?.stop() : stop())}
+          onClick={() => (phase === 'idle' ? start() : phase === 'waiting' && micOk ? hear() : phase === 'listening' ? (heard ? listener.current?.stop() : undefined) : stop())}
           aria-label={phase === 'listening' ? tr('Sunna band karo', 'Stop listening') : tr('Bolke entry shuru karo', 'Start voice entry')}
           className={`relative grid size-32 place-items-center rounded-full text-white shadow-[0_6px_16px_rgba(32,44,67,0.22)] transition-colors duration-200 md:size-[136px] ${phase === 'listening' ? 'bg-navy' : 'bg-due hover:bg-due-dark'}`}>
           {phase === 'listening' && <><span className="ring-pulse absolute inset-0 rounded-full border-2 border-navy" /><span className="ring-pulse absolute inset-0 rounded-full border-2 border-navy [animation-delay:.7s]" /></>}
