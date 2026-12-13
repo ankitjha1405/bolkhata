@@ -32,6 +32,7 @@ const SAMPLES = [
   'Mohan ka balance kitna hai',
   'kul udhaar kitna hai',
 ]
+let spoken: string[] = [] // everything the shopkeeper said in this conversation, saved with the entry as its voice log
 let greeted = false // full greeting once per page load; after that just a short "Hmm?"
 type Tr = (hinglish: string, english: string) => string
 const LangCtx = createContext<Lang>('hinglish')
@@ -305,6 +306,7 @@ function TxRow({ t, showName = true, clock = false }: { t: Tx; showName?: boolea
         <div className={`font-mono text-base font-semibold md:text-[17px] ${g.text}`}>{g.sign}{rs(t.amount)}</div>
         <span className={`tag px-1.5 py-0.5 text-[10px] md:hidden ${g.cls}`}>{g.tag}</span>
       </div>
+      {t.spoken && <div className="col-span-full -mt-1 text-[13px] italic text-muted">🎙 {tr('Bola', 'Said')}: “{t.spoken}”</div>}
     </li>
   )
 }
@@ -429,7 +431,7 @@ function Assistant({ lang, onSaved, openCustomer, setShopOpen, startTick = 0 }: 
   /** Wait for the next user reply: voice, a button, or typing — whichever comes first.
    *  silenceMs: if nobody talks in time, run onSilence (e.g. a nudge) instead of just waiting. */
   const ask = (useMic = micOk, silenceMs = 0, onSilence?: () => void) => new Promise<string>((resolve) => {
-    answer.current = (s) => { answer.current = null; listener.current?.stop(); setHeard(s); setPhase('thinking'); resolve(s) }
+    answer.current = (s) => { spoken.push(s); answer.current = null; listener.current?.stop(); setHeard(s); setPhase('thinking'); resolve(s) }
     if (barged.current) { // user already answered over us
       const b = barged.current; barged.current = ''
       if (ownerSaid(b)) return answer.current(b)
@@ -480,7 +482,7 @@ function Assistant({ lang, onSaved, openCustomer, setShopOpen, startTick = 0 }: 
         }
         if (!ok) { setPreview(null); await say(tr('Theek hai, entry radd kar di.', 'Okay, entry cancelled.')); break }
         try {
-          const r = await api.save({ customer_id: p.customer?.id, new_customer_name: p.customer ? undefined : p.name!, type: p.intent, amount: p.amount!, description: p.items || text, request_id: requestId, cash_part: p.cash_part ?? undefined })
+          const r = await api.save({ customer_id: p.customer?.id, new_customer_name: p.customer ? undefined : p.name!, type: p.intent, amount: p.amount!, description: p.items || text, request_id: requestId, cash_part: p.cash_part ?? undefined, spoken: spoken.join(' · ') || undefined })
           setPreview(null); setSaved(r.customer); onSaved(); talkMemory.customer = r.customer.id
           if (r.customer.phone) setLink({ href: r.receipt_link, label: tr(`${r.customer.name} ko WhatsApp receipt bhejo`, `Send WhatsApp receipt to ${r.customer.name}`) })
           await say(r.say)
@@ -493,7 +495,7 @@ function Assistant({ lang, onSaved, openCustomer, setShopOpen, startTick = 0 }: 
         if (!ok) { setPreview(null); await say(tr('Theek hai, sab radd kar diya.', 'Okay, all cancelled.')); break }
         try {
           for (const [i, e] of p.entries!.entries())
-            await api.save({ customer_id: e.customer?.id, new_customer_name: e.customer ? undefined : e.name, type: e.intent, amount: e.amount, description: e.items || undefined, request_id: `${requestId}-${i}` })
+            await api.save({ customer_id: e.customer?.id, new_customer_name: e.customer ? undefined : e.name, type: e.intent, amount: e.amount, description: e.items || undefined, request_id: `${requestId}-${i}`, spoken: spoken.join(' · ') || undefined })
           setPreview(null); onSaved()
           await say(tr(`Ho gaya! ${p.entries!.length} entry save ho gayi.`, `Done! ${p.entries!.length} entries saved.`))
         } catch (e) { await say(`${tr('Kuch entry save nahi hui', 'Some entries were not saved')}: ${(e as Error).message}`) }
@@ -551,7 +553,7 @@ function Assistant({ lang, onSaved, openCustomer, setShopOpen, startTick = 0 }: 
 
   const start = async (first?: string) => {
     const id = ++session.current
-    setPreview(null); setSaved(null)
+    setPreview(null); setSaved(null); spoken = first ? [first] : []
     if (first) return handle(first, id)
     await say(greeted ? tr('Boliye, kya likhna hai?', 'Go ahead, what should I write?') : tr('Namaste! Aaj kya entry karni hai?', 'Hello! What entry do you want to make today?'))
     greeted = true

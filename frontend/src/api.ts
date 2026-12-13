@@ -1,5 +1,5 @@
 export type Customer = { id: number; name: string; title: string | null; relation: string | null; phone: string | null; opening_balance: number; balance: number; created_at: string; last_activity: string | null; score?: number }
-export type Tx = { id: number; customer_id: number; customer_name: string; type: 'CREDIT' | 'PAYMENT'; amount: number; description: string | null; created_at: string }
+export type Tx = { id: number; customer_id: number; customer_name: string; type: 'CREDIT' | 'PAYMENT'; amount: number; description: string | null; created_at: string; spoken?: string | null }
 export type Dashboard = { today_cash_sales?: number; today_credit: number; today_payments: number; total_outstanding: number; customer_count: number; recent: Tx[] }
 export type Preview = {
   status: 'confirm' | 'new_customer' | 'ambiguous' | 'missing_amount' | 'missing_customer' | 'invalid_amount' | 'unclear' | 'unknown_customer' | 'answer' | 'multi' | 'remind' | 'remind_all' | 'missing_intent' | 'shop' | 'noted'
@@ -42,7 +42,7 @@ export const api = {
   preview: (text: string, customer_id?: number, alternatives: string[] = [], last_customer_id?: number) => call<Preview>('/transactions/preview', { text, customer_id, alternatives, last_customer_id }),
   shop: () => call<{ open: boolean; day: { opened_at: string; closed_at: string | null } | null }>('/shop'),
   shopAction: (a: 'open' | 'close') => call<{ open: boolean; say: string }>(`/shop/${a}`, {}),
-  save: (b: { customer_id?: number; new_customer_name?: string; type: string; amount: number; description?: string; request_id: string; cash_part?: number }) =>
+  save: (b: { customer_id?: number; new_customer_name?: string; type: string; amount: number; description?: string; request_id: string; cash_part?: number; spoken?: string }) =>
     call<{ customer: Customer; say: string; receipt_link: string }>('/transactions', b),
   alias: (heard: string, customer_id: number) => call('/aliases', { heard, customer_id }),
   remindSend: (id: number, channel: 'whatsapp' | 'call') => call<{ sent: boolean; say: string; link?: string }>(`/customers/${id}/remind`, { channel }),

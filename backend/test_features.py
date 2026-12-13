@@ -194,3 +194,11 @@ def test_llm_fallback_when_rules_stuck(monkeypatch):
     calls.clear()
     cl.post("/api/transactions/preview", json={"text": "ramu ko 500 udhaar"})  # rules read it: Claude not called
     assert calls == []
+
+
+def test_voice_log_saved_with_entry():
+    cl = TestClient(main.app)
+    cl.headers["Authorization"] = "Bearer " + su(cl, {"shop_name": "V", "phone": "9000000666", "pin": "1234"}).json()["token"]
+    r = cl.post("/api/transactions", json={"new_customer_name": "Ramu", "type": "CREDIT", "amount": 1000, "spoken": "ramu ko 1000 udhaar · haan"}).json()
+    t = cl.get(f"/api/customers/{r['customer']['id']}").json()["transactions"][0]
+    assert t["spoken"] == "ramu ko 1000 udhaar · haan" and t["amount"] == 1000 and t["created_at"]

@@ -96,7 +96,7 @@ def init():
         """)
         # columns added after launch; rows from before login stay hidden (shop_id NULL)
         added = [(t, "shop_id", "INTEGER REFERENCES shops(id)") for t in ("customers", "shop_days")]
-        added += [("customers", "title", "TEXT"), ("customers", "relation", "TEXT"), ("shops", "email", "TEXT"), ("shops", "auto_remind", "INTEGER NOT NULL DEFAULT 0")]
+        added += [("customers", "title", "TEXT"), ("customers", "relation", "TEXT"), ("shops", "email", "TEXT"), ("shops", "auto_remind", "INTEGER NOT NULL DEFAULT 0"), ("transactions", "spoken", "TEXT")]
         for t, col, typ in added:
             if PG_URL:
                 c.execute(f"ALTER TABLE {t} ADD COLUMN IF NOT EXISTS {col} {typ}")
@@ -678,6 +678,7 @@ class TxIn(BaseModel):
     amount: float = Field(gt=0, le=1_000_000)
     description: str | None = Field(None, max_length=200)
     request_id: str = Field(default_factory=lambda: uuid.uuid4().hex, max_length=64)
+    spoken: str | None = Field(None, max_length=1000)  # what the shopkeeper said for this entry (voice log)
     cash_part: float | None = Field(None, gt=0, le=1_000_000)  # split bill: this much was paid in cash, recorded as a cash sale
 
 
@@ -699,8 +700,8 @@ def save(body: TxIn, sid: int = Depends(auth)):
         elif not customers(c, sid, cid):
             raise HTTPException(404, T("Grahak nahi mila", "Customer not found"))
         before = customers(c, sid, cid)[0]["balance"]
-        c.execute("INSERT INTO transactions(customer_id,type,amount,description,created_at,request_id) VALUES(?,?,?,?,?,?)",
-                  (cid, body.type, body.amount, body.description, now(), body.request_id))
+        c.execute("INSERT INTO transactions(customer_id,type,amount,description,created_at,request_id,spoken) VALUES(?,?,?,?,?,?,?)",
+                  (cid, body.type, body.amount, body.description, now(), body.request_id, body.spoken))
         if body.cash_part and body.type == "CREDIT":
             c.execute("INSERT INTO sales(shop_id,customer_id,mode,total,items,created_at,request_id) VALUES(?,?,'cash',?,?,?,?)",
                       (sid, cid, body.cash_part, (body.description or "split")[:200], now(), body.request_id + "-cash"))
