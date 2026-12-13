@@ -49,7 +49,7 @@ def _words(ws):
 
 
 _NUM = {_short(k): v for k, v in {
-    "ek": 1, "do": 2, "teen": 3, "char": 4, "paanch": 5, "chhah": 6, "chhe": 6, "che": 6, "saat": 7, "aath": 8, "nau": 9, "das": 10,
+    "ek": 1, "eka": 1, "do": 2, "teen": 3, "char": 4, "paanch": 5, "chhah": 6, "chhe": 6, "che": 6, "saat": 7, "aath": 8, "nau": 9, "das": 10,
     "gyarah": 11, "barah": 12, "baarah": 12, "terah": 13, "chaudah": 14, "pandrah": 15, "solah": 16, "satrah": 17, "atharah": 18,
     "unnis": 19, "bees": 20, "pachees": 25, "pachchees": 25, "pachchis": 25, "tees": 30, "chalees": 40, "chalis": 40,
     "pachaas": 50, "pachpan": 55, "saath": 60, "sattar": 70, "pachattar": 75, "assi": 80, "nabbe": 90,
@@ -65,16 +65,16 @@ PAYMENT_WORDS = _words(["wapas", "vapas", "jama", "chukaya", "chukaye", "chuka",
                         "payment", "paid", "pay", "mila", "mile", "mil gaya", "mil gaye", "received", "repay",
                         "aaya", "aaye", "aa gaya", "aa gaye", "bheja", "bheje", "bhej diya", "gpay", "phonepe", "paytm", "upi", "online"])
 CREDIT_WORDS = _words(["add", "add karo", "jod", "jodo", "jod do", "chadha", "chadhao", "udhaar", "udaar", "credit", "khata", "khaate", "khate", "likh", "likho", "likha", "naam", "daal", "baaki",
-                       "samaan", "maal", "liya", "le gaya", "le gaye", "le gayi"])
+                       "samaan", "maal", "kharida", "kharidi", "kharide", "purchased", "liya", "le gaya", "le gaye", "le gayi"])
 QUERY_WORDS = _words(["kitna", "kitne", "balance", "baaki hai", "bataao", "hisaab", "total", "kul", "how much"])
 YES = _words(["haan", "han", "ha", "ji", "yes", "theek", "sahi", "kar do", "jod do", "okay", "ok", "bilkul", "confirm"])
 NO = _words(["nahi", "nahin", "nai", "na", "no", "cancel", "mat", "galat", "ruko", "radd", "rehne do", "rahne do", "chhodo", "chhod do", "jane do", "jaane do", "don t", "dont", "stop"])
 _STOP = set(_words(["ko", "ne", "se", "ka", "ki", "ke", "pe", "par", "ji", "bhai", "rupaye", "rupay", "rupee", "rupees", "rs", "ru",
                     "aaj", "maine", "mujhe", "mera", "meri", "naam", "sabka", "sab", "aur", "abhi", "kal",
-                    "account", "khaate", "me", "mein", "main", "mai", "karo", "kar", "do", "dijiye", "please", "plz", "wala", "wale", "dukan", "dukaan", "shop", "to", "for", "from", "of", "in", "the", "a", "rs", "rupees", "usne", "unhone", "isne", "inhone", "what", "is", "how", "much", "does", "do", "did", "has", "have", "my", "on", "by", "with", "it", "this", "please", "him", "her", "and", "remind", "reminder", "whatsapp", "call", "phone", "message", "send", "put", "record", "under", "this", "sale", "goods", "money", "shop", "yet", "later", "pending", "dues", "pay"]))
+                    "account", "khaate", "me", "mein", "main", "mai", "karo", "kar", "do", "dijiye", "please", "plz", "wala", "wale", "dukan", "dukaan", "shop", "to", "for", "from", "of", "in", "the", "a", "rs", "rupees", "usne", "unhone", "isne", "inhone", "usane", "isane", "kharida", "kharidi", "kharide", "kharid", "kharidna", "purchase", "purchased", "what", "is", "how", "much", "does", "do", "did", "has", "have", "my", "on", "by", "with", "it", "this", "please", "him", "her", "and", "remind", "reminder", "whatsapp", "call", "phone", "message", "send", "put", "record", "under", "this", "sale", "goods", "money", "shop", "yet", "later", "pending", "dues", "pay"]))
 _DESCRIBE = set(_words(["woh", "wo", "vo", "jo", "jiska", "jinka", "jiske", "jinke", "jisko", "wala", "wali", "wale", "aaye", "aayi",
                          "aaya", "the", "thi", "tha", "pichle", "hafte", "kal", "parso", "subah", "shaam", "uncle", "aunty", "customer", "grahak"]))
-PRONOUNS = set(_words(["uske", "usko", "uska", "uski", "unke", "unko", "unka", "iske", "isko", "iska", "wahi", "usi", "unhi", "same", "usne", "unhone", "isne", "inhone"]))
+PRONOUNS = set(_words(["uske", "usko", "uska", "uski", "unke", "unko", "unka", "iske", "isko", "iska", "wahi", "usi", "unhi", "same", "usne", "unhone", "isne", "inhone", "usane", "unhone", "isane"]))
 _HONORIFIC = set(_words(["ji", "jee", "bhai", "bhaiya", "didi", "aunty", "uncle", "sahab", "seth"]))
 _PARTICLES = ("ko", "ne", "se", "ka", "ki", "ke", "pe", "par")
 _STOP |= PRONOUNS | _DESCRIBE | set(_words(["kya", "is", "hoon", "hun", "call", "phone", "supplier", "wala", "nahi", "nhi", "nahin", "nai", "na", "haan", "total", "kul",
@@ -278,7 +278,11 @@ def detect(text: str) -> dict:
     else:
         t_items = t
     it = items(t_items, d["name"]) if d["intent"] in ("CREDIT", "PAYMENT") else None
-    return d | {"items": it, "normalized": t, "pronoun": any(w in PRONOUNS for w in t.split()), "view": _has(t, VIEW_WORDS)}
+    pron = any(w in PRONOUNS for w in t.split())
+    if pron and d["name"] and not re.search(rf"\b{re.escape(d['name'])} (ne|ko|se|ka|ki|ke|par|pe)\b", t):
+        d["name"] = None  # "usne ek light kharidi": the customer is "usne" (from the conversation), not "light"
+        it = items(t_items, None) if d["intent"] in ("CREDIT", "PAYMENT") else None
+    return d | {"items": it, "normalized": t, "pronoun": pron, "view": _has(t, VIEW_WORDS)}
 
 
 def split_entries(text: str) -> list[str]:

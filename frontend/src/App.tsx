@@ -212,7 +212,7 @@ function Ledger({ shop: me, logout, lang, setLang, autoOpen }: { shop: Shop | nu
           {page === 'customers' && (openCustomer
             ? <CustomerDetail id={openCustomer} tick={tick} back={() => setOpenCustomer(null)} onStart={talk} onSaved={refresh} />
             : <Customers tick={tick} open={setOpenCustomer} onCreated={refresh} total={dash?.total_outstanding} onStart={talk} />)}
-          {page === 'items' && <Items />}
+          {page === 'items' && <Items lang={lang} />}
           {page === 'transactions' && <Transactions tick={tick} onStart={talk} />}
           {page === 'settings' && <Settings me={me} logout={logout} lang={lang} setLang={setLang} shopOpen={shopOpen} busy={shopBusy} onClose={() => shop('close')} />}
         </div>
@@ -448,7 +448,7 @@ function Assistant({ lang, onSaved, openCustomer, setShopOpen, startTick = 0 }: 
     for (let i = 0; i < 3; i++) {
       const a = await ask()
       if (session.current !== id) return null
-      if (more && /\b(aur|bhi|also|and|plus|और|भी)\b|\d/i.test(a)) return a
+      if (more && /\b(aur|bhi|also|plus|और|भी)\b/i.test(a) && !/^\s*(haan|ha|yes|ji)\b/i.test(a)) return a // 'aur 1 kilo badam bhi'; a bare number is not more items
       const r = (await api.yesno(a)).answer
       if (r) return r === 'yes'
       await say(tr('Haan ya nahi boliye.', 'Please say yes or no.'))
@@ -640,6 +640,10 @@ function Assistant({ lang, onSaved, openCustomer, setShopOpen, startTick = 0 }: 
             </dl>
           </div>
           <div className="flex flex-col-reverse gap-3 md:flex-row">
+            {micOk && <button onClick={() => (phase === 'listening' ? listener.current?.stop() : phase === 'waiting' ? hear() : undefined)} disabled={phase !== 'waiting' && phase !== 'listening'}
+              aria-label={phase === 'listening' ? tr('Sun rahi hoon', 'Listening') : tr('Mic dabao aur bolo', 'Tap the mic and speak')}
+              className={`btn-line flex h-[52px] items-center justify-center gap-2 md:h-11 ${phase === 'listening' ? 'border-navy text-navy' : ''}`}>
+              <Icon n="talk" className="size-5" />{phase === 'listening' ? tr('Sun rahi hoon…', 'Listening…') : tr('Mic', 'Mic')}</button>}
             <button onClick={() => reply('nahi')} className="btn-line h-[52px] md:h-11">{tr('Dobara bolo', 'Say again')}</button>
             <button onClick={() => reply('haan')} className="btn-red h-[52px] flex-1 md:h-11">{tr('Haan, save karo', 'Yes, save')}</button>
           </div>
@@ -888,8 +892,21 @@ function CustomerDetail({ id, tick, back, onStart, onSaved }: { id: number; tick
 }
 
 /** Saaman: the shop's price list. Spoken items ("2 kilo aata, 3 maggi") are priced from here. */
-function Items() {
+function Items({ lang }: { lang: Lang }) {
   const tr = useT()
+  const [rec, setRec] = useState(false)
+  const [said, setSaid] = useState('')
+  const [msg, setMsg] = useState('')
+  const talk = async () => { // "badam 900 rupaye kilo, dettol 50" -> added to the list
+    if (rec) return
+    setRec(true); setMsg(''); setSaid('')
+    try {
+      const t = await listen(lang, setSaid, () => {}, 6000)
+      if (!t) { setMsg(tr('Kuch sunai nahi diya. Mic dabake dobara boliye.', "Didn't hear anything. Tap the mic and try again.")); return }
+      const r = await api.sayItems(t)
+      setMsg(r.say); void speak(r.say, lang); await load()
+    } catch (e) { setMsg((e as Error).message) } finally { setRec(false) }
+  }
   const [list, setList] = useState<Item[]>([])
   const [q, setQ] = useState('')
   const [f, setF] = useState({ name: '', unit: 'pc', price: '', aliases: '' })
@@ -908,6 +925,12 @@ function Items() {
   return (
     <div className="flex flex-col gap-4">
       <p className="text-muted">{tr('Bolo "Ramu ne 2 kilo aata aur 3 maggi liya" — BolKhata yahan ke daam se jod degi.', 'Say "Ramu took 2 kg aata and 3 maggi" and BolKhata adds it up from these prices.')}</p>
+      {canListen && <div className="card flex flex-col items-center gap-2 p-4 text-center">
+        <button onClick={talk} aria-label={tr('Bolke saaman jodo', 'Add items by voice')} className={`grid size-16 place-items-center rounded-full text-white ${rec ? 'bg-navy' : 'bg-due hover:bg-due-dark'}`}><Icon n="talk" className="size-8" /></button>
+        <div className="font-semibold">{rec ? tr('Sun rahi hoon…', 'Listening…') : tr('Bolke saaman jodo', 'Add items by voice')}</div>
+        <p className="text-sm text-muted">{said ? `"${said}"` : tr('Jaise: "Badam 900 rupaye kilo, Dettol 50, Maggi 15"', 'Like: "Almonds 900 a kilo, Dettol 50, Maggi 15"')}</p>
+        {msg && <p className="text-sm font-semibold text-navy">{msg}</p>}
+      </div>}
       <form onSubmit={add} className="card grid gap-2 p-4 sm:grid-cols-5">
         <input required className={cls} placeholder={tr('Saaman ka naam', 'Item name')} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
         <select className={cls} value={f.unit} onChange={(e) => setF({ ...f, unit: e.target.value })} aria-label={tr('Unit', 'Unit')}>{UNITS.map((u) => <option key={u}>{u}</option>)}</select>

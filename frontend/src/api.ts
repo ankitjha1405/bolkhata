@@ -54,6 +54,7 @@ export const api = {
   save: (b: { customer_id?: number; new_customer_name?: string; type: string; amount: number; description?: string; request_id: string; cash_part?: number; spoken?: string }) =>
     call<{ customer: Customer; say: string; receipt_link: string }>('/transactions', b),
   alias: (heard: string, customer_id: number) => call('/aliases', { heard, customer_id }),
+  sayItems: (text: string) => call<{ items: { name: string; price: number; unit: string; updated: boolean }[]; say: string }>('/inventory/say', { text }),
   items: () => call<Item[]>('/inventory'),
   addItem: (b: Omit<Item, 'id'>) => call<Item>('/inventory', b),
   editItem: (id: number, b: Omit<Item, 'id'>) => call<Item>(`/inventory/${id}`, b),

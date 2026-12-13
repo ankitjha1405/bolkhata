@@ -389,7 +389,7 @@ def _inv(c, sid):
 
 def _bill(c, sid, d):
     """'Ramu ne 2 kilo aata aur 3 maggi liya' -> d gets bill lines, items text and (unless a rupee amount was also said) the total."""
-    if d["intent"] not in ("CREDIT", "PAYMENT") and not P._has(d["normalized"], P._words(["liya", "le gaya", "le gaye", "le gayi", "took", "bought", "diya", "diye", "de do"])) \
+    if d["intent"] not in ("CREDIT", "PAYMENT") and not P._has(d["normalized"], P._words(["liya", "le gaya", "le gaye", "le gayi", "took", "bought", "diya", "diye", "de do", "kharida", "kharidi", "kharide", "purchased"])) \
             and not re.search(r"(?<!ke )(?<!mere )(?<!tere )\bliye\b", d["normalized"]):  # "6 ande liye" buys; "mere liye" doesn't
         return  # only purchases ("dukaan kholo", chit-chat about chai are not bills)
     inv = _inv(c, sid)
@@ -416,13 +416,13 @@ def _unpriced(d, inv, priced_some):
         unit = next((u for w, u in [("kilo", "kg"), ("kg", "kg"), ("kilogram", "kg"), ("litre", "litre"), ("liter", "litre"), ("ltr", "litre"),
                                      ("packet", "packet"), ("dozen", "dozen"), ("darjan", "dozen")] if w in ws), None)
         runs = P._runs(t)
-        goods = d["intent"] == "CREDIT" and re.search(r"\b(liya|liye|li|le gaya|le gaye|le gayi|di|diya|diye|de diya|took|bought)\b", t)
+        goods = d["intent"] == "CREDIT" and re.search(r"\b(liya|liye|li|le gaya|le gaye|le gayi|di|diya|diye|de diya|took|bought|kharida|kharidi|kharide|purchased)\b", t)
         if not (priced_some or unit or runs or goods):
             continue  # nothing says this is goods ("Ramu ka udhar likh lo")
         what = P.items(t, d["name"])
-        words = [w for w in (what or "").split() if w.isalpha() and P._num(w) is None and w not in P._UNITS and w not in P._words(["bhi", "add", "karo", "kar", "le", "gaya", "liya", "liye", "li", "di", "diya", "diye", "gayi", "gaye", "took", "bought"])]
+        words = [w for w in (what or "").split() if w.isalpha() and P._num(w) is None and w not in P._UNITS and w not in P._words(["bhi", "add", "karo", "kar", "le", "gaya", "liya", "liye", "li", "di", "diya", "diye", "gayi", "gaye", "took", "bought", "kharida", "kharidi", "kharide", "purchased"])]
         if words:
-            orig = {P.normalize(w): w for w in re.findall(r"[^\W\d_]+", d.get("heard") or "")}  # keep the spelling as said ("notebook", not "notebuk")
+            orig = {P.normalize(w): w for w in re.findall(r"[A-Za-z]+", d.get("heard") or "")}  # keep the Roman spelling as said ("notebook", not "notebuk")
             out.append({"name": " ".join(orig.get(w, w) for w in words).title(), "qty": runs[0][0] if runs else 1, "unit": unit or "pc"})
     return out
 
@@ -436,6 +436,10 @@ def _priced(d, inv, found, said):
     q = lambda l: f"{l['qty']:g} {l['unit']} " if l["unit"] in ("kg", "litre") or l["qty"] != 1 else ""
     d.update(bill=lines, bill_total=total, amount=said or total, intent=d["intent"] if d["intent"] in ("CREDIT", "PAYMENT") else "CREDIT",
              items=", ".join(f"{q(l)}{l['name']} ₹{_fmt(l['total'])}" for l in lines)[:200])
+
+
+class YesNoIn(BaseModel):
+    text: str = Field(max_length=500)
 
 
 class ItemIn(BaseModel):
@@ -457,6 +461,39 @@ def add_item(body: ItemIn, sid: int = Depends(auth)):
         iid = c.execute("INSERT INTO inventory(shop_id,name,aliases,unit,price,created_at) VALUES(?,?,?,?,?,?) RETURNING id",
                         (sid, body.name.strip().title(), body.aliases, body.unit, body.price, now())).fetchone()[0]
         return dict(c.execute("SELECT * FROM inventory WHERE id=?", (iid,)).fetchone())
+
+
+@app.post("/api/inventory/say")
+def say_items(body: YesNoIn, sid: int = Depends(auth)):
+    """Spoken price list: 'badam 900 rupaye kilo, dettol 50, 1 kilo kaju 1000' -> add new items / update prices of existing ones."""
+    done = []
+    with db() as c:
+        inv = _inv(c, sid)
+        have = {P.normalize(i["name"]): i for i in inv} | {P.normalize(a): i for i in inv for a in (i["aliases"] or "").split(",") if a.strip()}
+        for raw in P.split_entries(body.text):
+            part = P.normalize(raw)
+            ws, runs = part.split(), P._runs(part)
+            if not runs:
+                continue
+            unit = next((u for w, u in [("kilo", "kg"), ("kg", "kg"), ("litre", "litre"), ("liter", "litre"), ("ltr", "litre"), ("packet", "packet"),
+                                         ("dozen", "dozen"), ("darjan", "dozen")] if w in ws), None)
+            qty, price = (runs[0][0], runs[-1][0]) if len(runs) > 1 else (1, runs[0][0])  # "2 kilo chawal 120" = 60 per kg
+            used = {i for r in runs for i in range(r[1], r[2])}
+            skip = set(P._words(["rupaye", "rupay", "rs", "ka", "ki", "ke", "per", "daam", "price", "rate", "hai", "kar", "do", "karo", "add", "jodo", "naya", "item"])) | P._UNITS
+            name = " ".join(w for i, w in enumerate(ws) if i not in used and w not in skip and w.isalpha())
+            if not name or price <= 0:
+                continue
+            orig = {P.normalize(w): w for w in re.findall(r"[A-Za-z]+", body.text)}
+            name = " ".join(orig.get(w, w) for w in name.split()).title()
+            per = round(price / qty, 2) if qty else price
+            if (it := have.get(P.normalize(name))):
+                c.execute("UPDATE inventory SET price=?, unit=? WHERE id=? AND shop_id=?", (per, unit or it["unit"], it["id"], sid))
+                done.append({"name": it["name"], "price": per, "unit": unit or it["unit"], "updated": True})
+            else:
+                c.execute("INSERT INTO inventory(shop_id,name,unit,price,created_at) VALUES(?,?,?,?,?)", (sid, name, unit or "pc", per, now()))
+                done.append({"name": name, "price": per, "unit": unit or "pc", "updated": False})
+    say = ", ".join(f"{x['name']} ₹{_fmt(x['price'])}{'' if x['unit'] == 'pc' else '/' + x['unit']}" for x in done)
+    return {"items": done, "say": T(f"Jod diya: {say}.", f"Added: {say}.") if done else T("Samajh nahi aaya. Aise boliye: badam 900 rupaye kilo.", "I didn't get that. Say it like: almonds 900 rupees a kilo.")}
 
 
 @app.post("/api/inventory/{iid}")
@@ -580,7 +617,7 @@ _LLM_TOOL = {"name": "entry", "description": "The ledger entry the shopkeeper me
                "description": "CREDIT = customer took goods/money on udhaar (owes more). PAYMENT = customer paid back. QUERY_CUSTOMER = asking a customer's balance. REMIND = remind a customer."},
     "name": {"type": ["string", "null"], "description": "Customer name in Roman letters; use the exact spelling from the known list when it is the same person."},
     "amount": {"type": ["number", "null"], "description": "Rupees as a number (ek hazaar = 1000, dedh sau = 150). Null if only items were said."},
-    "items": {"type": "array", "description": "Goods taken, using the exact names from the shop's price list. Empty if none.",
+    "items": {"type": "array", "description": "Every product taken. Use the exact price-list name when it is that product; otherwise the product's own name in Roman letters (e.g. Light, Dettol). Empty only if no product was named.",
               "items": {"type": "object", "properties": {"item": {"type": "string"}, "qty": {"type": "number", "description": "In the item's unit (aadha kilo = 0.5, 250 gram = 0.25)."}}, "required": ["item", "qty"]}}},
     "required": ["intent", "name", "amount"]}}
 
@@ -648,7 +685,8 @@ def _preview(body: PreviewIn, sid: int):
             key = {P.normalize(i["name"]): i["id"] for i in inv}
             its = g.pop("items", [])
             found = [{"id": key[P.normalize(x["item"])], "qty": round(float(x["qty"]), 3)} for x in its if P.normalize(x["item"]) in key]
-            d.pop("unpriced", None)
+            if its:
+                d.pop("unpriced", None)  # Claude's item list replaces the rules' guess
             if (new := [{"name": str(x["item"]).title()[:60], "qty": float(x["qty"]), "unit": "pc"} for x in its if P.normalize(x["item"]) not in key]) and d["amount"] is None:
                 d["unpriced"] = new
             if d["intent"] != "UNKNOWN" and not _mixed(d):  # rules knew the kind of entry, only a name/amount was missing: Claude fills gaps, doesn't overrule
@@ -871,9 +909,6 @@ def history(customer_id: int | None = None, limit: int = 100, sid: int = Depends
     with db() as c:
         return tx_rows(c, sid, "AND t.customer_id=?" if customer_id else "", (customer_id,) if customer_id else (), min(limit, 500))
 
-
-class YesNoIn(BaseModel):
-    text: str = Field(max_length=200)
 
 
 @app.post("/api/amount")

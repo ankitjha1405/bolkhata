@@ -285,3 +285,11 @@ def test_single_new_item_asks_price():
         assert p["status"] == "missing_price" and p["unpriced"][0]["name"] == item, p
     for t in ["Ramu ko udhar diya", "Ramu ko saman diya", "Ramu ne paise diye"]:
         assert cl.post("/api/transactions/preview", json={"text": t}).json()["status"] == "missing_amount", t
+
+
+def test_items_by_voice():
+    cl = TestClient(main.app)
+    cl.headers["Authorization"] = "Bearer " + su(cl, {"shop_name": "S", "phone": "9000000222", "pin": "1234"}).json()["token"]
+    r = cl.post("/api/inventory/say", json={"text": "badam 900 rupaye kilo, dettol 50 aur 2 kilo basmati 240, maggi 15 rupaye"}).json()
+    got = {x["name"]: (x["price"], x["unit"], x["updated"]) for x in r["items"]}
+    assert got == {"Badam": (900, "kg", False), "Dettol": (50, "pc", False), "Basmati": (120, "kg", False), "Maggi": (15, "pc", True)}, got
