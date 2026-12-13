@@ -275,3 +275,13 @@ def test_unpriced_item_asks_price_then_bills():
     p = cl.post("/api/transactions/preview", json={"text": t}).json()
     assert p["amount"] == 28 + 900 and "unpriced" not in p, p
     assert cl.post("/api/transactions/preview", json={"text": "Ramu ka udhar likh lo"}).json()["status"] == "missing_amount"
+
+
+def test_single_new_item_asks_price():
+    cl = TestClient(main.app)
+    cl.headers["Authorization"] = "Bearer " + su(cl, {"shop_name": "N", "phone": "9000000333", "pin": "1234"}).json()["token"]
+    for t, item in [("Ramu ne pen liya", "Pen"), ("Ramu ko notebook di", "Notebook")]:
+        p = cl.post("/api/transactions/preview", json={"text": t}).json()
+        assert p["status"] == "missing_price" and p["unpriced"][0]["name"] == item, p
+    for t in ["Ramu ko udhar diya", "Ramu ko saman diya", "Ramu ne paise diye"]:
+        assert cl.post("/api/transactions/preview", json={"text": t}).json()["status"] == "missing_amount", t

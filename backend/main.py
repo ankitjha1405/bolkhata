@@ -416,10 +416,11 @@ def _unpriced(d, inv, priced_some):
         unit = next((u for w, u in [("kilo", "kg"), ("kg", "kg"), ("kilogram", "kg"), ("litre", "litre"), ("liter", "litre"), ("ltr", "litre"),
                                      ("packet", "packet"), ("dozen", "dozen"), ("darjan", "dozen")] if w in ws), None)
         runs = P._runs(t)
-        if not (priced_some or unit or runs):
+        goods = d["intent"] == "CREDIT" and re.search(r"\b(liya|liye|li|le gaya|le gaye|le gayi|di|diya|diye|de diya|took|bought)\b", t)
+        if not (priced_some or unit or runs or goods):
             continue  # nothing says this is goods ("Ramu ka udhar likh lo")
         what = P.items(t, d["name"])
-        words = [w for w in (what or "").split() if w.isalpha() and P._num(w) is None and w not in P._UNITS and w not in P._words(["bhi", "add", "karo", "kar", "le", "gaya", "liya", "liye"])]
+        words = [w for w in (what or "").split() if w.isalpha() and P._num(w) is None and w not in P._UNITS and w not in P._words(["bhi", "add", "karo", "kar", "le", "gaya", "liya", "liye", "li", "di", "diya", "diye", "gayi", "gaye", "took", "bought"])]
         if words:
             out.append({"name": " ".join(words).title(), "qty": runs[0][0] if runs else 1, "unit": unit or "pc"})
     return out
@@ -601,6 +602,7 @@ def _llm(text: str, names: list[str], recent: str | None = None, inv: list[dict]
               "REMIND only when asked to send a reminder, message or call. "
               f"Known customers: {', '.join(names[:200]) or 'none'}. "
               f"Price list (name/unit): {price_list or 'none'}. "
+              "Items: use a price-list name only for that same product; anything else (a different brand or product) keeps its own name. "
               "If no customer name was said, name is null (never 'unknown')." + (f" The shopkeeper was just talking about {recent}; 'usko/uska/he' means them." if recent else ""))
     req = urllib.request.Request("https://openrouter.ai/api/v1/chat/completions", headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
                                  data=json.dumps({"model": os.getenv("BOLKHATA_LLM_MODEL", "anthropic/claude-haiku-5.5"), "max_tokens": 200,

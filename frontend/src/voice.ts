@@ -165,7 +165,7 @@ export function listen(lang: Lang, onPartial: (t: string) => void, handle: (l: L
       const t = res.map((x) => x[0].transcript).join(' ')
       final = t
       clearTimeout(quiet)
-      clearTimeout(pause); pause = setTimeout(() => r.stop(), 1600) // 1.6 s of silence after speech = done
+      clearTimeout(pause); pause = setTimeout(() => r.stop(), 2500) // 2.5 s of silence after speech = done (shorter cut people off mid-sentence)
       // guess k = each segment's k-th alternative (falls back to its best)
       lastAlternatives = [...new Set(Array.from({ length: 5 }, (_, k) => res.map((x) => (x[k] ?? x[0]).transcript).join(' ').trim()))]
       onPartial(t)
